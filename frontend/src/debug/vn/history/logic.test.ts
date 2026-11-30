@@ -9,6 +9,7 @@ import {
   firstChanged,
   historyBlocks,
   rawSegments,
+  replyMeta,
   revoiceCount,
   showsRaw,
   staleEdit,
@@ -305,5 +306,21 @@ describe('staleEdit', () => {
 
   it('这条还在生成:不存', () => {
     expect(staleEdit(1, { ...three, streaming: true })).toBe('还在生成,写完才能改');
+  });
+});
+
+describe('replyMeta(回复上方的模型和首字,和调试台一样)', () => {
+  it('写完的:模型 · 首字 · 共', () => {
+    expect(replyMeta({ model: 'gemini-3-pro', ttftMs: 3240, totalMs: 12000 })).toEqual(['gemini-3-pro', '首字 3.2 秒', '共 12.0 秒']);
+  });
+
+  it('还在写:只有模型和首字;不是流式的没有首字', () => {
+    expect(replyMeta({ model: 'deepseek-chat', ttftMs: 800 })).toEqual(['deepseek-chat', '首字 0.8 秒']);
+    expect(replyMeta({ model: 'deepseek-chat', totalMs: 5000 })).toEqual(['deepseek-chat', '共 5.0 秒']);
+  });
+
+  it('没记模型(开场白、导入的聊天):不显示', () => {
+    expect(replyMeta(undefined)).toBeNull();
+    expect(replyMeta({ ttftMs: 100 })).toBeNull();
   });
 });

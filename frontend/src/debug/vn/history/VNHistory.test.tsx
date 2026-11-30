@@ -190,6 +190,20 @@ describe('VNHistory', () => {
     expect(renderToStaticMarkup(<VNHistory {...props({ editFirst: 'gone' })} />)).not.toContain('<textarea');
   });
 
+  it('她的回复名字后面写模型 · 首字 · 共(和调试台一样),悬停带连接名;你说的话、没记模型的不写', () => {
+    const her: ChatEntry = {
+      ...entry('a', 'assistant', '「早」'),
+      swipeInfo: [{ sendDate: '', connection: '芥末', model: 'gemini-3-pro', ttftMs: 32_400, totalMs: 48_000 }],
+    };
+    const html = renderToStaticMarkup(<VNHistory {...props({ entries: [entry('u', 'user', '你好'), her] })} />);
+    expect(html).toContain('<div class="vh-meta" title="芥末 · gemini-3-pro · 首字 32.4 秒 · 共 48.0 秒">');
+    // 分段:手机上只在段和段之间换行;「·」前是不换行空格,黏在前一段末尾
+    expect(html.replace(/<[^>]+>/g, '')).toContain('gemini-3-pro · 首字 32.4 秒 · 共 48.0 秒');
+    expect(html.match(/class="seg"/g)).toHaveLength(3);
+    expect(html.match(/class="vh-meta"/g)).toHaveLength(1);
+    expect(renderToStaticMarkup(<VNHistory {...props()} />)).not.toContain('vh-meta');
+  });
+
   it('没有对话 / 在读对话', () => {
     expect(renderToStaticMarkup(<VNHistory {...props({ entries: [] })} />)).toContain('还没有对话');
     expect(renderToStaticMarkup(<VNHistory {...props({ entries: [], loading: true })} />)).toContain('读取对话');

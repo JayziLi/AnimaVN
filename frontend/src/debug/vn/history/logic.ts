@@ -6,7 +6,7 @@
 
 import type { MutableRefObject } from 'react';
 import type { SpeakRequest } from '../../lib/api';
-import { currentText, type ChatEntry } from '../../lib/chatEntry';
+import { currentText, type ChatEntry, type SwipeInfo } from '../../lib/chatEntry';
 import type { TagHit, TagKind, VNLine } from '../script';
 
 /** 一条回复按画面上的句子切好的样子(VNScreen 的 backlog 给的) */
@@ -289,6 +289,20 @@ export function revoiceCount(oldL: LogLines | null, nu: LogLines | null): number
   if (!nu) return 0;
   const had = new Set((oldL?.lines ?? []).map((l) => l.text));
   return nu.lines.reduce((n, l, i) => (nu.plans[i] && !had.has(l.text) ? n + 1 : n), 0);
+}
+
+/**
+ * 她这条回复(正在看的这一版)是哪个模型写的、首字多久、一共多久,和调试台消息头一样(2026-11-21 用户:好追溯)。
+ * 分段给(手机上一行放不下时只在段和段之间换行);没记模型(开场白、导入的聊天)是 null。
+ * 首字只有流式才有,还在写时没有「共」
+ */
+export function replyMeta(info: Pick<SwipeInfo, 'model' | 'ttftMs' | 'totalMs'> | undefined): string[] | null {
+  if (!info?.model) return null;
+  const s = (ms: number) => `${(ms / 1000).toFixed(1)} 秒`;
+  const parts = [info.model];
+  if (info.ttftMs !== undefined) parts.push(`首字 ${s(info.ttftMs)}`);
+  if (info.totalMs !== undefined) parts.push(`共 ${s(info.totalMs)}`);
+  return parts;
 }
 
 /** 改完以后列表里那条小字 */

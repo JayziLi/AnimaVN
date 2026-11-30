@@ -5,6 +5,7 @@
  * - 一条消息一块,像调试台 / 酒馆:头像(卡面头像 / 玩家头像)和名字只在开头一次,下面是这条的所有句子
  * - 她的回复里:她的台词不再写名字;别人的台词写名字;AI 替你写的那句写你的名字 + 「AI 写的」;旁白字浅一点
  * - 最后一条回复有几版时,名字后面 ‹ 2/3 › 换版本(游戏跟着从那一版第一句开始播)
+ * - 她的回复名字后面一行小字:模型 · 首字 · 共(11-21,和调试台消息头一样,好追溯);悬停多看连接名
  * - 每条消息开头那行右边(10-31,和调试台一样;一直在):改 · 从这里分支 · 删(点一下变「再点一次删」)。
  *   改 = 你说的话、她的回复都能改(她的回复改的是原文);删 = 只删这一条,最后一条回复有几版时只删正在看的这版。
  *   生成回复时(11-20,和酒馆一样)只锁正在写的那条,别的照样能改、能删;分支、换版本要等写完。生成中改完不跳回去,只写「改过」
@@ -15,8 +16,8 @@
  * - 只先排最近几条回复(至少排到「现在」那条),往上翻再接着载入;屏幕外的回复不排版(content-visibility)
  */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { currentText, type ChatEntry } from '../../lib/chatEntry';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { currentInfo, currentText, type ChatEntry } from '../../lib/chatEntry';
 import { substituteMacros, type MacroContext } from '../../lib/macros';
 import type { TagKind } from '../script';
 import { DEFAULT_AVATAR } from '../fallbacks';
@@ -31,6 +32,7 @@ import {
   firstChanged,
   historyBlocks,
   rawSegments,
+  replyMeta,
   revoiceCount,
   staleEdit,
   type BlockItem,
@@ -556,8 +558,10 @@ export function VNHistory(p: VNHistoryProps) {
         // 往右到头是重来,新回复会被打字框挡住,保存也会把它盖掉
         const verLocked = p.sending || editing?.id === entry.id;
         const armedHere = armed === entry.id;
+        const info = user ? undefined : currentInfo(entry);
+        const meta = replyMeta(info);
         return (
-          <div key={it.key} className={`vh-head${railCls(it.rail)}`}>
+          <div key={it.key} className={`vh-head${meta ? ' has-meta' : ''}${railCls(it.rail)}`}>
             <span className="vh-rail" aria-hidden="true" />
             <span className="vh-av">{avatar(user)}</span>
             <div className="vh-name">
@@ -582,6 +586,20 @@ export function VNHistory(p: VNHistoryProps) {
                 </span>
               )}
             </div>
+            {/* 模型 · 首字 · 共:宽屏接在名字后面,手机上单独一行铺到按钮下面;「·」黏在前一段末尾,换行不会跑到行首 */}
+            {meta && (
+              <div className="vh-meta" title={[info?.connection, ...meta].filter(Boolean).join(' · ')}>
+                {meta.map((s, i) => (
+                  <Fragment key={i}>
+                    {i > 0 && ' '}
+                    <span className="seg">
+                      {s}
+                      {i < meta.length - 1 && ' ·'}
+                    </span>
+                  </Fragment>
+                ))}
+              </div>
+            )}
             <div className={`vh-hacts${armedHere ? ' armed' : ''}`}>
               <button
                 type="button"

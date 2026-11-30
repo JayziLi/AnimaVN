@@ -181,6 +181,26 @@
 .vh-nm.me {
   color: var(--av-ink-2);
 }
+/* 她的回复:名字后面「模型 · 首字 · 共」,和调试台消息头一样;模型名太长就省略。
+   开头这行多切一列:名字那列按内容宽,这行字占名字和按钮之间剩下的(下面每句的字还是从同一个位置起) */
+.vh-head.has-meta {
+  grid-template-columns: var(--vh-rail) calc(var(--vh-av) + var(--vh-gap)) auto minmax(0, 1fr) var(--vh-acts-w);
+}
+.vh-head.has-meta > .vh-hacts {
+  grid-column: 5;
+}
+.vh-meta {
+  grid-column: 4;
+  align-self: center;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 11.5px/1.4 var(--av-sans);
+  letter-spacing: 0.02em;
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--av-dim);
+}
 .vh-entry.later > .vh-head > :not(.vh-hacts) {
   opacity: 0.45;
 }
@@ -929,6 +949,27 @@
   .vh-hacts {
     gap: 8px;
     opacity: 1;
+  }
+  /* 名字那栏窄:「模型 · 首字 · 共」挪到名字下面单独一行,铺到按钮下面;放不下在段和段之间换行,不截断(截掉就看不到首字了) */
+  .vh-head.has-meta {
+    grid-template-columns: var(--vh-rail) calc(var(--vh-av) + var(--vh-gap)) minmax(0, 1fr) var(--vh-acts-w);
+  }
+  .vh-head.has-meta > .vh-hacts {
+    grid-column: 4;
+    grid-row: 1;
+  }
+  .vh-meta {
+    grid-column: 3 / -1;
+    grid-row: 2;
+    padding: 0 12px;
+    white-space: normal;
+  }
+  .vh-meta .seg {
+    white-space: nowrap;
+  }
+  .vh-meta .seg:first-child {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .vh-hact {
     height: 36px;
