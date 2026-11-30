@@ -36,6 +36,15 @@ export interface DrawOrder {
 
 /** 后端 plan_ms 收 0–600000 */
 const PLAN_MS_MAX = 600_000;
+/** 后端 GenerateIn 的上限(按字算):超了整个 422,前面那次问指导模型的钱白花 */
+export const TITLE_MAX = 40;
+export const DESCRIPTION_MAX = 400;
+
+/** 截到 n 个字:按码点截(后端也按码点数),直接 slice 会把 emoji 切成半个,存库时出编码错误 */
+function clip(s: string, n: number): string {
+  const chars = Array.from(s);
+  return chars.length > n ? chars.slice(0, n).join('') : s;
+}
 
 /** 每个人平时的样子:她、玩家。指导模型偶尔把玩家写成「玩家」「你」:都当玩家 */
 export function looksFor(
@@ -77,8 +86,9 @@ export function buildGenerate(c: ImageGenConfig, p: CardImagePrefs, names: CardN
     swipe: o.swipe,
     line: o.line,
     trigger: o.trigger,
-    title: o.title,
-    description: o.description,
+    // 自动出图、不预览的手动出图、先看提示词再画都走这里:指导模型写长了、玩家改长了都截掉
+    title: clip(o.title, TITLE_MAX),
+    description: clip(o.description, DESCRIPTION_MAX),
     picture: o.picture,
     looks: looksFor(c, p, names),
     style: { tags: style.tags, negative: style.negative, artists: artistsFor(c, p) },

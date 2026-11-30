@@ -377,19 +377,43 @@ def look_messages(card: TavernCard, skill: str | None = None) -> list[ChatMessag
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$")
 
 
-def parse_json(text: str) -> dict:
-    """模型回的那段里找出一个 JSON 对象:去掉代码块、取第一个 { 到最后一个 }"""
+# 三种回复各自该有的字段(parse_json 的 keys):回复里有好几个对象时,先挑带这些字段之一的
+PLAN_KEYS = ("draw", "scene", "people")
+NOTE_KEYS = ("place", "people", "story")
+LOOK_KEYS = ("tags", "outfit", "name_tag", "gender")
+
+
+def parse_json(text: str, keys: tuple[str, ...] = ()) -> dict:
+    """模型回的那段里找出它的 JSON 对象。
+    不能取第一个 { 到最后一个 }:有的连接会把思考漏进正文(里面复述格式「{draw, importance}」、先写一版草稿),
+    有的模型在后面加一句带 {} 的注释,整段就读不成了。所以从每个 { 试着读一个完整的对象(读成了就跳过它里面的),
+    取最后一个非空的:思考和草稿在前、正式的在后,先说不画又改主意也是后面那个;截断的草稿里读得出来的子对象
+    也在正式的前面。给了 keys 时先挑带这些字段之一的,别把注释里像样的小对象当成回复"""
     t = _FENCE.sub("", text.strip())
     start, end = t.find("{"), t.rfind("}")
     if start < 0 or end <= start:
         raise WriterError("指导模型回的不是 JSON", text[:300])
-    try:
-        data = json.loads(t[start : end + 1])
-    except ValueError as e:
-        raise WriterError(f"指导模型回的 JSON 解析不了:{e}", text[:300]) from e
-    if not isinstance(data, dict):
-        raise WriterError("指导模型回的不是一个 JSON 对象", text[:300])
-    return data
+    decoder = json.JSONDecoder()
+    found: list[dict] = []
+    at = start
+    while at != -1:
+        try:
+            obj, stop = decoder.raw_decode(t, at)
+        except ValueError:
+            at = t.find("{", at + 1)
+            continue
+        # 从 { 读出来的一定是对象
+        found.append(obj)
+        at = t.find("{", stop)
+    if not found:
+        # 一个都读不出来:报原来那种错(第一个 { 到最后一个 } 为什么读不了),方便排查
+        try:
+            found.append(json.loads(t[start : end + 1]))
+        except ValueError as e:
+            raise WriterError(f"指导模型回的 JSON 解析不了:{e}", text[:300]) from e
+    full = [d for d in found if d] or found[:1]
+    wanted = [d for d in full if any(k in d for k in keys)]
+    return (wanted or full)[-1]
 
 
 def _text(v) -> str:
@@ -446,13 +470,14 @@ def to_result(
         pov=pov,
         composition=_text(data.get("composition"))[:600],
     )
-    result = Result(plan=plan, title=_text(data.get("title"))[:20], description=_text(data.get("description")), raw=data)
+    # 分镜和理由截到出图接口(GenerateIn)的上限:前端拿它直接去出图,超了 422,前面这次构思的钱就白花了
+    result = Result(plan=plan, title=_text(data.get("title"))[:20], description=_text(data.get("description"))[:400], raw=data)
     if mode == "auto":
         result.draw = _bool(data.get("draw"))
         at = _int(data.get("at"), None)
         result.at = None if at is None else max(0, min(at, max(n_lines - 1, 0)))
         result.importance = max(1, min(_int(data.get("importance"), 1) or 1, 3))
-        result.reason = _text(data.get("reason"))
+        result.reason = _text(data.get("reason"))[:400]
     # 结束句不能早于开始那句(自动是 at,手动是玩家看到的那句)、不能超出给它看的句子
     start = (result.at if mode == "auto" else focus) or 0
     until = _int(data.get("until"), None)

@@ -212,7 +212,7 @@ async def plan(req: PlanIn, db: Session = Depends(get_db)):
         raise HTTPException(502, f"指导模型({conn.name})出错:{e.message}") from e
     try:
         result = writer.to_result(
-            writer.parse_json(text),
+            writer.parse_json(text, writer.PLAN_KEYS),
             mode=req.mode,
             n_lines=len(req.lines),
             sfw_only=req.sfw_only,
@@ -248,7 +248,7 @@ async def note(req: NoteIn, db: Session = Depends(get_db)):
     )
     try:
         text, ms = await writer.ask(conn, writer.note_messages(ctx, req.skill), req.thinking)
-        result = writer.to_note(writer.parse_json(text))
+        result = writer.to_note(writer.parse_json(text, writer.NOTE_KEYS))
     except LLMError as e:
         raise HTTPException(502, f"指导模型({conn.name})出错:{e.message}") from e
     except writer.WriterError as e:
@@ -271,7 +271,7 @@ async def ask_look(req: LookAskIn, db: Session = Depends(get_db)):
     conn = _connection(db, req.connection_id)
     try:
         text, ms = await writer.ask(conn, writer.look_messages(card, req.skill), req.thinking)
-        data = writer.parse_json(text)
+        data = writer.parse_json(text, writer.LOOK_KEYS)
     except LLMError as e:
         raise HTTPException(502, f"指导模型({conn.name})出错:{e.message}") from e
     except writer.WriterError as e:

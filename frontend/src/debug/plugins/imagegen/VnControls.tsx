@@ -22,9 +22,13 @@ import {
 import { BLOCK_TEXT, connOption } from './connModel';
 import { AddConnDialog, TrialDialog } from './dialogs';
 import './imagegen.css';
+import { DESCRIPTION_MAX, TITLE_MAX } from './request';
 import { LoraToggles } from './SdParts';
 import { Seg } from './ui';
 import type { DrawTarget, ImageGenStore } from './useImageGen';
+
+/** 后端 PlanIn.want 的上限:超了构思直接 422 */
+const WANT_MAX = 400;
 
 const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -492,7 +496,12 @@ function DrawPanel({ store, ctx }: { store: ImageGenStore; ctx: VnIllustrationCo
           <div className="ig-pair">
             <label className="ig-field">
               <span>名字</span>
-              <input className="ig-input" value={preview.title} onChange={(e) => setPreview({ ...preview, title: e.target.value })} />
+              <input
+                className="ig-input"
+                maxLength={TITLE_MAX}
+                value={preview.title}
+                onChange={(e) => setPreview({ ...preview, title: e.target.value })}
+              />
             </label>
           </div>
           <label className="ig-field">
@@ -500,6 +509,7 @@ function DrawPanel({ store, ctx }: { store: ImageGenStore; ctx: VnIllustrationCo
             <textarea
               className="ig-input"
               rows={2}
+              maxLength={DESCRIPTION_MAX}
               value={preview.description}
               onChange={(e) => setPreview({ ...preview, description: e.target.value })}
             />
@@ -585,6 +595,7 @@ function DrawPanel({ store, ctx }: { store: ImageGenStore; ctx: VnIllustrationCo
           </div>
           <input
             className="ig-input"
+            maxLength={WANT_MAX}
             value={want}
             onChange={(e) => setWant(e.target.value)}
             onKeyDown={(e) => {

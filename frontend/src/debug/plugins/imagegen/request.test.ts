@@ -39,6 +39,18 @@ describe('出图请求', () => {
     expect(r.looks['你']).toEqual(r.looks['阿青']);
   });
 
+  it('名字和分镜截到后端的上限(40 / 400 个字),不会因为超长被 422 拒掉;emoji 不会被切成半个', () => {
+    // 第 400 个字是 emoji(两个 UTF-16 单元):按字截,不能留下半个代理对
+    const description = '长'.repeat(399) + '😀' + '多'.repeat(50);
+    const r = buildGenerate(DEFAULT_IMAGEGEN_CONFIG, DEFAULT_CARD_PREFS, names, { ...order, title: '名'.repeat(50), description });
+    expect(Array.from(r.title)).toHaveLength(40);
+    expect(Array.from(r.description)).toHaveLength(400);
+    expect(r.description.endsWith('😀')).toBe(true);
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(r.description)).toBe(false);
+    // 没超的原样
+    expect(buildGenerate(DEFAULT_IMAGEGEN_CONFIG, DEFAULT_CARD_PREFS, names, order).description).toBe('她靠在窗边');
+  });
+
   it('测试出图:固定一幕、不挂在哪条消息上;没选卡叫「她」、用内置的样子、不带参考图', () => {
     const r = buildTrial(DEFAULT_IMAGEGEN_CONFIG, DEFAULT_CARD_PREFS, { cardId: null, charName: '', userName: '你' }, 'c-nai', {
       width: 1600,

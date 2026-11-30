@@ -101,3 +101,52 @@ def test_a_deleted_connection_is_dropped_and_bad_values_are_refused(client: Test
     assert save(client, a["id"], {"conn": "nope"}).status_code == 400
     assert save(client, a["id"], {"x": "y" * 70000}).status_code == 413
     assert client.get("/api/imagegen/setup?card_id=nope").status_code == 404
+
+
+def test_two_reads_of_a_new_card_at_once_both_get_its_setup(tmp_path, monkeypatch):
+    """开发模式 StrictMode 把 effect 跑两遍,插件抽屉里看一张从没读过生图设置的卡时,两个 GET 几乎同时到:
+    两边都看到「还没有」、各建一行,后提交的撞主键。以前这个 500 会让设置页一直读不到、改了也不存"""
+    from sqlalchemy import create_engine, func, select
+    from sqlalchemy.orm import sessionmaker
+
+    from app.db import Base
+    from app.models import TavernCard
+    from app.plugins.imagegen import setup as setup_mod
+    from app.plugins.imagegen.models import ImageConnection
+
+    # 要真的两条连接、两个事务:内存库(StaticPool)共用一条连接,测不出来。和 app/db.py 一样的设置
+    engine = create_engine(f"sqlite:///{tmp_path / 'race.db'}", connect_args={"check_same_thread": False, "timeout": 30})
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    with Session() as db:
+        card = TavernCard(name="星绘")
+        conn = ImageConnection(name="本地 SD", kind="sdapi", base_url="http://127.0.0.1:7860")
+        db.add_all([card, conn])
+        db.flush()
+        db.add(AppSetting(key=setup_mod.LAST_KEY, value={"v": 1, "conn": None, "byConn": {}, "camera": "pov"}))
+        db.add(CardPref(card_id=card.id, key="plugin.imagegen", value={"look": "pink hair", "styleId": "anime"}))
+        db.commit()
+        card_id, conn_id = card.id, conn.id
+
+    # 第一个请求查完「没有」、还没提交时,第二个请求整个跑完并提交
+    orig = setup_mod._conn_ids
+    raced: list = []
+
+    def racing(db):
+        if not raced:
+            raced.append(True)
+            with Session() as other:
+                raced.append(setup_mod.setup_for(other, card_id))
+        return orig(db)
+
+    monkeypatch.setattr(setup_mod, "_conn_ids", racing)
+    with Session() as db:
+        value = setup_mod.setup_for(db, card_id)
+
+    assert value == raced[1]
+    assert value["conn"] == conn_id and value["styleId"] == "anime" and value["camera"] == "pov"
+    with Session() as db:
+        n = db.scalar(select(func.count()).select_from(CardPref).where(CardPref.card_id == card_id, CardPref.key == setup_mod.SETUP_KEY))
+        assert n == 1
+        # 搬走的画风只搬一次,外观还在
+        assert db.get(CardPref, (card_id, "plugin.imagegen")).value == {"look": "pink hair"}

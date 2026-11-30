@@ -327,6 +327,28 @@ def test_a_blank_character_name_is_still_rejected(client: TestClient, jev, with_
     assert r.status_code == 200, r.text
 
 
+@pytest.mark.parametrize("name", ["星绘 ", " 星绘 ", "星绘\n"])
+def test_a_card_name_with_spaces_still_counts_her_lines_as_hers(client: TestClient, jev, with_key, name):
+    # 酒馆卡导入时名字原样存,前端切句时引号台词的 speaker 也是带空格的原名。char 和 speaker
+    # 得按同一套规则去空格,不然对不上:这张卡的台词全当别人说的,不判表情、不念、立绘不动
+    jev.answers = {"s2": choice("char", 0.97), "e2": choice("微笑", 0.8)}
+    lines = [{"text": "两人走进了食堂。", "speaker": None}, {"text": "「哇,今天有咖喱!」", "speaker": name}]
+    before = [{"text": "「明天见。」", "speaker": name}]
+    r = client.post(
+        "/api/annotate/lines",
+        json={**PAYLOAD, "char": name, "lines": lines, "targets": [1], "before": before},
+    )
+    assert r.status_code == 200, r.text
+    (line,) = r.json()["lines"]
+    assert line["speaker"] == "char"
+    assert line["emotion"] == "微笑"
+    state = jev.bodies()[-1]["state"]
+    assert state["本条回复"][1]["类型"] == "引号里的话"
+    assert state["上一条回复的最后几句"][0]["类型"] == "引号里的话"
+    # 旁白照旧是旁白
+    assert state["本条回复"][0]["类型"] == "旁白"
+
+
 # ---- 带上一条回复(specs/2026-10-16-jev-page-and-previous-reply.md 第四节) ----
 
 

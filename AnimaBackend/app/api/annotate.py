@@ -44,6 +44,16 @@ def Clipped(n: int):  # noqa: N802 —— 当类型用
     return Annotated[str, _clip(n), StringConstraints(max_length=n)]
 
 
+def _strip_clip(n: int):
+    """先去空格再截:先截的话纯空格的名字会混过非空检查,79 个空格 + 名字会只剩名字的头一个字"""
+    return BeforeValidator(lambda v: v.strip()[:n] if isinstance(v, str) else v)
+
+
+# 卡名和每句的 speaker 用同一套规则:judge 靠 speaker == char 认出角色的台词。酒馆卡的名字原样导入,
+# 可能带空格(「星绘 」),只给 char 去空格的话 speaker 永远对不上,这张卡的台词全当别人说的
+Name = Annotated[str, _strip_clip(80), StringConstraints(max_length=80)]
+
+
 # 一次最多判这么多句:每句的题目都带着整份候选,句子多了会超过 Jev 一次 64K token 的上限
 MAX_TARGETS = 16
 
@@ -56,14 +66,14 @@ class ChoiceIn(BaseModel):
 
 class LineIn(BaseModel):
     text: Annotated[str, StringConstraints(max_length=2000)]
-    speaker: Clipped(80) | None = None
+    speaker: Name | None = None
 
 
 class BeforeLineIn(BaseModel):
     """上一条回复的一句:只是前情,太长截掉,别让整批标注失败"""
 
     text: Clipped(2000)
-    speaker: Clipped(80) | None = None
+    speaker: Name | None = None
 
 
 class SceneIn(BaseModel):
@@ -100,12 +110,8 @@ PromptKey = Annotated[str, AfterValidator(_known_prompt)]
 
 
 class AnnotateRequest(BaseModel):
-    # 先去空格再截:先截的话纯空格的名字会混过非空检查,79 个空格 + 名字会只剩名字的头一个字
-    char: Annotated[
-        str,
-        BeforeValidator(lambda v: v.strip()[:80] if isinstance(v, str) else v),
-        StringConstraints(min_length=1, max_length=80),
-    ]
+    # 和 speaker 同一套规则(见 Name),另外不许是空的
+    char: Annotated[str, _strip_clip(80), StringConstraints(min_length=1, max_length=80)]
     user: Clipped(80) = ""
     prev: Clipped(8000) = ""
     lines: list[LineIn] = Field(min_length=1, max_length=400)

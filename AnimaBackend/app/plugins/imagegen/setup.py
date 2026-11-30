@@ -16,6 +16,7 @@ import os
 import threading
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import AppSetting, CardPref, TavernCard
@@ -137,6 +138,16 @@ def _conn_ids(db: Session) -> list[str]:
 def setup_for(db: Session, card_id: str) -> dict:
     """这张卡的那份:没有就抄上次的(盖上这张卡以前另设的)存下来;选的连接没了时,只剩一条就换成那条"""
     ensure(db)
+    try:
+        return _read_or_create(db, card_id)
+    except IntegrityError:
+        # 同一张新卡同时来两个读(开发模式 StrictMode 把 effect 跑两遍):两边都看到「还没有」、各建一行,
+        # 后提交的撞主键。别人那份已经建好了,撤掉自己这次的(连同搬画风的改动,别人已经搬过)再读一遍
+        db.rollback()
+        return _read_or_create(db, card_id)
+
+
+def _read_or_create(db: Session, card_id: str) -> dict:
     row = db.get(CardPref, (card_id, SETUP_KEY))
     if row is None:
         look = db.get(CardPref, (card_id, GLOBAL_KEY))

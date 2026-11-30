@@ -78,6 +78,20 @@ def test_preview_needs_no_key_and_never_calls_jev(client: TestClient, no_network
     assert usage["all"]["requests"] == 0
 
 
+def test_preview_still_asks_who_and_which_face_when_the_card_name_has_spaces(client: TestClient, no_network):
+    # 卡名末尾带空格(酒馆卡原样导入),前端传来的 char 和台词的 speaker 都是带空格的原名
+    payload = {
+        **PAYLOAD,
+        "char": "刻晴 ",
+        "lines": [{"text": "「哼,才不是特意在这里等你的。」", "speaker": "刻晴 "}],
+        "targets": [0],
+    }
+    r = client.post("/api/annotate/preview", json=payload)
+    assert r.status_code == 200, r.text
+    prompts = r.json()["prompts"]
+    assert "s1" in prompts and "e1" in prompts
+
+
 def test_preview_rejects_unknown_prompt_keys_like_the_real_request(client: TestClient, no_network):
     r = client.post("/api/annotate/preview", json={**PAYLOAD, "prompts": {"nope": "x"}})
     assert r.status_code == 422
