@@ -22,6 +22,7 @@ export const SETUP_COMMON: readonly (keyof ImageGenConfig)[] = [
   'place',
   'auto',
   'camera',
+  'promptDetail',
   'player',
   'writer',
 ];

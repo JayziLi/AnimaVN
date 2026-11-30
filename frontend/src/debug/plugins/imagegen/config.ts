@@ -22,6 +22,10 @@ export const CAMERAS: readonly { value: Camera; name: string }[] = [
   { value: 'third', name: '第三人称' },
 ];
 const isCamera = (v: unknown): v is Camera => v === 'pov' || v === 'auto' || v === 'third';
+export const PROMPT_DETAILS: readonly { value: PromptDetail; name: string }[] = [
+  { value: 'full', name: '完整' },
+  { value: 'lite', name: '精简' },
+];
 
 /** size 是方向:横 / 竖 / 方,「跟屏幕走」竖屏用竖的、横屏用横的;多大看分辨率预设(res) */
 export const SIZE_KEYS: readonly SizeKey[] = ['landscape', 'portrait', 'square', 'screen'];
@@ -161,6 +165,11 @@ const OLD_BUILTINS: Record<string, Omit<ImageStyle, 'id'>> = {
 };
 export const DEFAULT_STYLE_ID = 'fuzi_rella';
 
+/** 提示词写法(11-15 用户:「用精简的吧 允许玩家在设置里设置」):
+ *  full = 指导模型每张写的长相和一句构图都带上(以前一直这样);
+ *  lite = 精简,长相只用卡上固定的(角色名标签 > 参考图 > 卡上写的长相),不加构图句。V5 认得的角色推荐精简 */
+export type PromptDetail = 'full' | 'lite';
+
 export interface PlayerLook {
   look: string;
   /** 平时穿的(10-22 起只当参考给指导模型看,画的时候照它写的这一刻穿的) */
@@ -220,6 +229,8 @@ export interface ImageGenConfig {
   auto: { enabled: boolean; cooldown: number };
   /** 镜头(10-12 用户定默认第一人称;只有这一个全局设置,临时换在右键画笔的设置里) */
   camera: Camera;
+  /** 提示词写法:完整 / 精简(PromptDetail) */
+  promptDetail: PromptDetail;
   /** 第三人称、两人同框时男主(玩家)的样子;第一人称时只用「平时穿的」定袖子颜色 */
   player: PlayerLook;
 }
@@ -263,10 +274,11 @@ export const DEFAULT_IMAGEGEN_CONFIG: ImageGenConfig = {
   },
   auto: { enabled: true, cooldown: 3 },
   camera: 'pov',
+  promptDetail: 'full',
   player: DEFAULT_PLAYER,
 };
 
-/** 参考图(只有 V4.5 能用):sprite = 立绘(id 是 null = 当前立绘包的默认立绘)/ upload = 上传的 / off = 不用 */
+/** 参考图(V4.5 / V5):sprite = 立绘(id 是 null = 当前立绘包的默认立绘)/ upload = 上传的 / off = 不用 */
 export type RefKind = 'sprite' | 'upload' | 'off';
 export interface CardRef {
   kind: RefKind;
@@ -419,6 +431,7 @@ export function normalizeImageGenConfig(raw: unknown): ImageGenConfig {
     },
     auto: { enabled: bool(auto.enabled, d.auto.enabled), cooldown: Math.round(num(auto.cooldown, d.auto.cooldown, 0, 20)) },
     camera: isCamera(raw.camera) ? raw.camera : d.camera,
+    promptDetail: raw.promptDetail === 'lite' ? 'lite' : 'full',
     player: {
       look: str(player.look, d.player.look),
       outfit: str(player.outfit, d.player.outfit),
@@ -494,10 +507,13 @@ export function artistsFor(config: ImageGenConfig, prefs: CardImagePrefs): strin
   return config.artists.trim() || drawStyle(config, prefs).artists;
 }
 
-/** 角色参考只有 V4.5 能用(10-09 实测 V5 发了回 500) */
-export const supportsReference = (model: string) => model.startsWith('nai-diffusion-4-5');
+/** V4.5 系列:噪声调度能选、Opus 在免费范围里不限张数 */
+export const isV45 = (model: string) => model.startsWith('nai-diffusion-4-5');
 
-/** 这次出图带不带参考图:模型能用、卡上没关 */
+/** 角色参考:V4.5 一直能用;V5 以前发了回 500,11-24 NovelAI 上线 V5 的参考图(11-30 实测 Full / Curated 都行) */
+export const supportsReference = (model: string) => isV45(model) || model.startsWith('nai-diffusion-5');
+
+/** 这次出图带不带参考图:模型能用、卡上没关(11-30 用户:V5 也跟 V4.5 一样有立绘就带,不另设开关) */
 export const usesReference = (config: ImageGenConfig, prefs: CardImagePrefs) =>
   supportsReference(config.model) && prefs.ref.kind !== 'off';
 
@@ -524,7 +540,7 @@ export function sizeOf(
 /** Opus 免费范围:面积不超过 1024×1024、不超过 28 步 */
 export const isFree = (w: number, h: number, steps: number) => w * h <= 1024 * 1024 && steps <= 28;
 
-/** 带参考图每张另扣的(10-12 Opus 上 V4.5 实测) */
+/** 带参考图每张另扣的(10-12 Opus 上 V4.5 实测;11-30 V5 免费尺寸也是只扣这 5) */
 export const REFERENCE_ANLAS = 5;
 
 /** 一张扣多少 Anlas(10-12 照 NovelAI 网页前端的算法抄的):Opus 在免费范围里是 0(V5 走额度条);

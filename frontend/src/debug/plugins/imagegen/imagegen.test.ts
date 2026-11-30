@@ -275,7 +275,7 @@ describe('生图卡带 · 设置', () => {
     expect(c.scale).toBe(10);
   });
 
-  it('参考图默认用立绘;上传的没有编号退回立绘;只有 V4.5 用得上、关了就不用', () => {
+  it('参考图默认用立绘;上传的没有编号退回立绘;V4.5 和 V5 都用得上、关了就不用', () => {
     expect(DEFAULT_CARD_PREFS.ref).toEqual({ kind: 'sprite', id: null, sha: null, style: false, strength: 1 });
     expect(normalizeCardPrefs({ ref: { kind: 'upload', id: '' } }).ref.kind).toBe('sprite');
     expect(normalizeCardPrefs({ ref: { kind: 'upload', id: 'r1', sha: 'abc', style: true } }).ref).toEqual({
@@ -288,8 +288,12 @@ describe('生图卡带 · 设置', () => {
     expect(normalizeCardPrefs({ ref: { kind: 'off', id: 'x' } }).ref).toEqual({ kind: 'off', id: null, sha: null, style: false, strength: 1 });
     const v5 = normalizeImageGenConfig(undefined);
     const v45 = { ...v5, model: 'nai-diffusion-4-5-full' };
-    expect(usesReference(v5, DEFAULT_CARD_PREFS)).toBe(false);
+    // 11-30 用户:V5 也跟 V4.5 一样有立绘就带,不另设开关
+    expect(usesReference(v5, DEFAULT_CARD_PREFS)).toBe(true);
+    expect(usesReference({ ...v5, model: 'nai-diffusion-5-curated' }, DEFAULT_CARD_PREFS)).toBe(true);
     expect(usesReference(v45, DEFAULT_CARD_PREFS)).toBe(true);
+    expect(usesReference({ ...v5, model: 'nai-diffusion-3' }, DEFAULT_CARD_PREFS)).toBe(false);
+    expect(usesReference(v5, normalizeCardPrefs({ ref: { kind: 'off' } }))).toBe(false);
     expect(usesReference(v45, normalizeCardPrefs({ ref: { kind: 'off' } }))).toBe(false);
   });
 

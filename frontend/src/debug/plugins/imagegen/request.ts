@@ -66,8 +66,8 @@ export function looksFor(
       negative: p.negative,
       gender: p.gender,
       name_tag: p.nameTag,
-      // 模型用不了参考图时后端自己跳过,这里照卡上的设置带
-      ref: p.ref.kind === 'off' ? null : { kind: p.ref.kind, id: p.ref.id, style: p.ref.style, strength: p.ref.strength },
+      // 这次不带(关了、模型用不了)就不发
+      ref: usesReference(c, p) ? { kind: p.ref.kind as 'sprite' | 'upload', id: p.ref.id, style: p.ref.style, strength: p.ref.strength } : null,
     },
     [names.userName]: player,
     玩家: player,
@@ -106,6 +106,7 @@ export function buildGenerate(c: ImageGenConfig, p: CardImagePrefs, names: CardN
     uc_preset: c.ucPreset,
     uc: c.uc,
     sfw_only: p.sfwOnly,
+    prompt_detail: c.promptDetail,
     allow_paid: c.allowPaid,
     connection_id: o.connectionId,
     ...(typeof o.planMs === 'number' ? { plan_ms: Math.min(PLAN_MS_MAX, Math.max(0, Math.round(o.planMs))) } : {}),

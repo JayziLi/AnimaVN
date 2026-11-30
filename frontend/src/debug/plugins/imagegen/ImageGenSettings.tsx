@@ -15,10 +15,12 @@ import {
   CAMERAS,
   defaultScale,
   DEFAULT_PLAYER,
+  isV45,
   MODELS,
   noiseFor,
   NOISES,
   orientsOf,
+  PROMPT_DETAILS,
   qualityOptions,
   REFERENCE_ANLAS,
   REF_STRENGTH,
@@ -186,7 +188,7 @@ function PicturePage({
   const naiId = nai && conn ? conn.id : null;
   const account = conn ? store.accounts[conn.id] : undefined;
   const accountError = conn ? store.accountErrors[conn.id] : undefined;
-  const v5 = !supportsReference(config.model);
+  const v5 = !isV45(config.model);
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   const relay = conn?.kind === 'openai';
   const sd = conn?.kind === 'sdapi';
@@ -224,8 +226,8 @@ function PicturePage({
       : prefs.ref.kind === 'off'
         ? '不用'
         : `${prefs.ref.kind === 'upload' ? '上传的那张' : '立绘'} · 和文字一起发给模型`
-    : v5
-    ? 'V5 用不了参考图:画的时候用写的长相(要用就换 V4.5)'
+    : !supportsReference(config.model)
+    ? '这个模型用不了参考图:画的时候用写的长相'
     : !store.cardId
       ? '先选一张角色卡'
       : prefs.ref.kind === 'off'
@@ -499,6 +501,9 @@ function PicturePage({
       <Row label="镜头" tip={IG_TIPS.camera}>
         <Seg options={CAMERAS} value={config.camera} onPick={(v) => set({ ...config, camera: v })} />
       </Row>
+      <Row label="提示词写法" tip={IG_TIPS.prompt_detail}>
+        <Seg options={PROMPT_DETAILS} value={config.promptDetail} onPick={(v) => set({ ...config, promptDetail: v })} />
+      </Row>
 
       {(nai || relay) && (
         <>
@@ -506,7 +511,7 @@ function PicturePage({
           <Row label="她的参考图">
             <div className="ig-inline">
               <span className="ig-grow vn-set-note">{refText}</span>
-              {store.cardId && (relay || !v5) && (
+              {store.cardId && (relay || supportsReference(config.model)) && (
                 <button className="vn-pill" onClick={() => go('cast')}>
                   去「角色」改
                 </button>

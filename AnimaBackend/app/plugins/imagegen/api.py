@@ -3,7 +3,7 @@
 token 和 Jev 的 key 一样存在 app_settings 的 secret.* 里(/api/settings 读不到、导出用户数据时跳过),只写不读;
 环境变量 NOVELAI_TOKEN 优先。出图要的设置(画风、外貌、尺寸……)由前端每次带上,这里不存。
 11-07 起出图走画图连接(connections.py),不带 connection_id 的老请求照以前用 NovelAI token。
-参考图(只 V4.5):默认用这张卡当前立绘包的默认立绘,玩家可以换成别的立绘或上传一张(imagegen_refs)。
+参考图(V4.5,11-24 起 V5 也行):默认用这张卡当前立绘包的默认立绘,玩家可以换成别的立绘或上传一张(imagegen_refs)。
 """
 
 from __future__ import annotations
@@ -221,6 +221,7 @@ async def plan(req: PlanIn, db: Session = Depends(get_db)):
         )
     except writer.WriterError as e:
         raise HTTPException(502, f"{e.message}。它回的是:{e.raw}") from e
+    result.plan = writer.fill_people(result.plan, ctx.note, ctx.cast)
     return PlanOut(
         draw=result.draw,
         at=result.at,
@@ -346,12 +347,12 @@ def _reference_bytes(db: Session, card_id: str | None, ref: RefIn) -> bytes | No
 
 
 async def _reference(db: Session, req: GenerateIn) -> tuple[str | None, nai.Reference | None, str]:
-    """这张要不要带参考图:模型是 V4.5、有人设了参考图、这个人在画面里。返回(谁、参考图、没带上的原因)"""
+    """这张要不要带参考图:模型能用(V4.5 / V5)、有人设了参考图、这个人在画面里。返回(谁、参考图、没带上的原因)"""
     name = next((n for n, v in req.looks.items() if v.ref is not None and not v.player), None)
     if name is None:
         return None, None, ""
     if not nai.supports_reference(req.model):
-        return None, None, "这个模型不能用参考图(只有 V4.5 能)"
+        return None, None, "这个模型不能用参考图"
     if all(p.who != name for p in req.picture.people):
         return None, None, ""
     ref = req.looks[name].ref
@@ -359,7 +360,7 @@ async def _reference(db: Session, req: GenerateIn) -> tuple[str | None, nai.Refe
     if data is None:
         return None, None, "找不到参考图(这张卡没有立绘,或者选的图删了),这张用文字写的长相"
     try:
-        image = await run_in_threadpool(nai.reference_canvas, data)
+        image = await run_in_threadpool(nai.reference_canvas, data, req.model)
     except nai.NaiError as e:
         return None, None, f"{e.message},这张用文字写的长相"
     return name, nai.Reference(image=image, style=ref.style, strength=ref.strength), ""
@@ -540,6 +541,7 @@ async def _draw(req: GenerateIn, db: Session) -> _Drawn:
         uc=", ".join(x for x in (nai.uc_preset(final_model, req.uc_preset), req.uc.strip()) if x),
         quality=nai.quality_tags(final_model, quality),
         sfw_only=req.sfw_only,
+        lite=req.prompt_detail == "lite",
     )
     seed = req.seed if req.seed is not None else random.randint(0, 2**32 - 1)
     body = nai.build_body(
@@ -593,6 +595,7 @@ def _params(req: GenerateIn, d: _Drawn) -> dict:
         "variety": "skip_cfg_above_sigma" in sent,
         "quality": d.quality,
         "uc_preset": req.uc_preset,
+        "prompt_detail": req.prompt_detail,
         "seed": d.seed,
         # 带了参考图:谁、哪张(立绘 / 上传的编号,null = 默认立绘)、是不是连画风一起参考、强度
         "reference": (

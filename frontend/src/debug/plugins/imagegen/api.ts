@@ -139,7 +139,7 @@ export interface LookIn {
   player?: boolean;
   /** 角色名标签 */
   name_tag?: string;
-  /** 参考图(只 V4.5 用) */
+  /** 参考图(V4.5 / V5 用) */
   ref?: RefIn | null;
 }
 
@@ -171,6 +171,8 @@ export interface GenerateRequest {
   /** 反向预设之外另外写的 */
   uc: string;
   sfw_only: boolean;
+  /** 提示词写法(11-15):full 完整 / lite 精简;老后端不认识会忽略,照完整画 */
+  prompt_detail: 'full' | 'lite';
   allow_paid: boolean;
   /** 用哪条画图连接(11-07);不传是老写法,后端照以前用 NovelAI token */
   connection_id?: string | null;

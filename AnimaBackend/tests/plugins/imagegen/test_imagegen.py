@@ -105,7 +105,7 @@ def test_free_range_is_one_megapixel_and_28_steps():
     assert not nai.is_free(1536, 1024, 23) and not nai.is_free(1344, 768, 29)
 
 
-def test_reference_is_sent_only_to_v45():
+def test_reference_is_sent_to_v45_and_v5():
     ref = nai.Reference(image=b"PNG")
     v45 = nai.build_body(nai.Request("1girl", "", 832, 1216, 1, model=nai.V45_FULL, reference=ref))["parameters"]
     assert v45["director_reference_images"] == ["UE5H"]
@@ -113,8 +113,15 @@ def test_reference_is_sent_only_to_v45():
     assert v45["director_reference_strength_values"] == [1.0]
     styled = nai.build_body(nai.Request("1girl", "", 832, 1216, 1, model=nai.V45_CURATED, reference=nai.Reference(b"x", style=True)))
     assert styled["parameters"]["director_reference_descriptions"][0]["caption"]["base_caption"] == "character&style"
-    v5 = nai.build_body(nai.Request("1girl", "", 832, 1216, 1, model=nai.V5_FULL, reference=ref))["parameters"]
-    assert "director_reference_images" not in v5
+    # V5(11-24 起):只参考人 = character(本来就不管衣服);连画风 = 关掉「Prefer same outfit」那种,衣服照提示词
+    for model in (nai.V5_FULL, nai.V5_CURATED):
+        v5 = nai.build_body(nai.Request("1girl", "", 832, 1216, 1, model=model, reference=ref))["parameters"]
+        assert v5["director_reference_images"] == ["UE5H"]
+        assert v5["director_reference_descriptions"][0]["caption"]["base_caption"] == "character"
+        assert v5["director_reference_secondary_strength_values"] == [0.0]
+    v5s = nai.build_body(nai.Request("1girl", "", 832, 1216, 1, model=nai.V5_FULL, reference=nai.Reference(b"x", style=True)))
+    assert v5s["parameters"]["director_reference_descriptions"][0]["caption"]["base_caption"] == "character&style_anyoutfit"
+    assert nai.supports_reference(nai.V5_CURATED) and not nai.supports_reference("nai-diffusion-4-full")
 
 
 def test_reference_strength_is_sent_as_chosen():
@@ -135,6 +142,19 @@ def test_reference_canvas_pads_to_a_size_novelai_takes():
     assert Image.open(io.BytesIO(nai.reference_canvas(sprite_png(200, 200)))).size == (1472, 1472)
     with pytest.raises(nai.NaiError):
         nai.reference_canvas(b"not an image")
+
+
+def test_v5_reference_is_cropped_to_the_closest_megapixel_bucket():
+    # 网页 V5 的做法:长宽比最接近的一兆像素桶,等比放大到盖满、居中裁(不补黑边);透明的地方照样垫白
+    tall = Image.open(io.BytesIO(nai.reference_canvas(sprite_png(100, 300), nai.V5_FULL))).convert("RGB")
+    assert tall.size == (576, 1728)
+    assert tall.getpixel((288, 864)) == (230, 150, 190)
+    assert tall.getpixel((5, 864)) == (255, 255, 255)
+    wide = Image.open(io.BytesIO(nai.reference_canvas(sprite_png(1200, 1000), nai.V5_CURATED)))
+    assert wide.size == (1088, 960)
+    assert Image.open(io.BytesIO(nai.reference_canvas(sprite_png(200, 200), nai.V5_FULL))).size == (1024, 1024)
+    assert all(w % 64 == 0 and h % 64 == 0 and w * h <= 1024 * 1024 for w, h in nai.REF_BUCKETS_V5)
+    assert len(nai.REF_BUCKETS_V5) == 97
 
 
 def test_unzip_takes_the_png():
@@ -294,15 +314,31 @@ def test_camera_note_follows_the_skill_even_when_rewritten():
         assert "手" not in note.replace("玩家", "") and "pov hands" not in note
 
 
-def test_format_asks_for_the_storyboard_before_the_english():
+def test_format_only_asks_for_what_the_picture_needs():
+    """11-09 提速:不再要出图理由,分镜压成一句(分镜和构图句去掉用户觉得容易崩,留着);衣服每次都写"""
     for mode in ("manual", "auto"):
         fmt = writer.format_for(mode, "third")
-        order = [fmt.index(f'"{k}"') for k in ("until", "description", "composition", "scene", "people", "look", "clothes", "tags")]
+        # 先写分镜再写英文(10-18:先想清楚这一刻再写标签)
+        order = [fmt.index(f'"{k}"') for k in ("until", "description", "title", "composition", "scene", "people", "who", "clothes", "tags")]
         assert order == sorted(order) and '"x"' not in fmt and '"nsfw"' not in fmt
+        assert all(f'"{k}"' not in fmt for k in ("reason", "look"))
         assert fmt.index("字段：") < fmt.index("{")
+        # 普通画面限标签数;不限时那句不出现
+        assert fmt.count("最多 10 个标签") == 2 and "最多" not in writer.format_for(mode, "third", limit=False)
     assert writer.format_for("auto", "pov").index('"draw"') < writer.format_for("auto", "pov").index('"description"')
     assert "at：" in writer.format_for("auto", "pov") and "at：" not in writer.format_for("manual", "pov")
     assert '"draw"' not in writer.format_for("manual", "pov")
+
+
+def test_missing_look_and_clothes_come_from_the_note_then_the_card():
+    cast = [writer.Who("Mira", look="blue hair", outfit="school uniform"), writer.Who("Lj", gender="male", player=True)]
+    note = writer.Note(people=(writer.NotePerson("Mira", look="wet hair", clothes="swimsuit"),))
+    plan = Plan(scene="beach", people=(Person("Mira", "smile", "", ""), Person("Lj", "standing", "", "")))
+    assert writer.fill_people(plan, note, cast).people == (Person("Mira", "smile", "swimsuit", "wet hair"), Person("Lj", "standing", "", ""))
+    # 没有笔记照卡上的;写了的不动
+    assert writer.fill_people(plan, None, cast).people[0] == Person("Mira", "smile", "school uniform", "blue hair")
+    wrote = Plan(people=(Person("Mira", "smile", "nude", "short hair"),))
+    assert writer.fill_people(wrote, note, cast) == wrote
 
 
 def test_writer_composition_is_read_and_coordinates_are_ignored():
@@ -612,13 +648,18 @@ def test_reference_strength_goes_to_novelai_and_is_recorded(client: TestClient, 
     assert r.status_code == 422 and len(fake_nai) == 1
 
 
-def test_reference_is_left_out_on_v5_or_when_she_is_not_drawn(client: TestClient, fake_nai, make_card, make_sprite_pack):
+def test_v5_takes_the_reference_and_it_is_left_out_when_she_is_not_drawn(
+    client: TestClient, fake_nai, make_card, make_sprite_pack
+):
     card, _, _ = _card_with_sprites(client, make_card, make_sprite_pack)
     client.put("/api/imagegen/token", json={"token": "pst-x"})
-    looks = {"Mira": {"tags": "blue hair", "ref": {"kind": "sprite"}}}
+    looks = {"Mira": {"tags": "blue hair", "outfit": "blouse", "ref": {"kind": "sprite"}}}
     v5 = client.post("/api/imagegen/generate", json=generate_payload(card["id"], looks=looks)).json()
-    assert "director_reference_images" not in fake_nai[0][1]["parameters"]
-    assert v5["chars"][0]["prompt"].startswith("girl, blue hair") and "V4.5" in v5["params"]["reference_note"]
+    p = fake_nai[0][1]["parameters"]
+    assert fake_nai[0][1]["model"] == nai.V5_CURATED
+    assert decoded(p["director_reference_images"][0]).size == (576, 1728)
+    assert v5["chars"][0]["prompt"] == "girl, blouse, looking back, smile"
+    assert v5["params"]["reference"]["who"] == "Mira" and v5["params"]["reference_note"] == ""
     scenery = {"scene": "riverbank at dusk", "people": []}
     client.post("/api/imagegen/generate", json=generate_payload(card["id"], model=nai.V45_FULL, looks=looks, picture=scenery))
     assert "director_reference_images" not in fake_nai[1][1]["parameters"]
@@ -675,9 +716,13 @@ def test_plan_asks_the_chosen_connection_with_thinking_off(client: TestClient, m
     assert third["picture"]["pov"] is False and "第三人称" in asked[1][2][0].content
     # 带上上一条回复的状态笔记
     note = {"place": "海边", "people": [{"who": "Mira", "look": "wet hair", "clothes": "swimsuit", "notes": "刚游完泳"}], "story": "去海边玩"}
-    client.post("/api/imagegen/plan", json={"connection_id": conn["id"], "cast": [{"name": "Mira"}], "lines": [{"text": "a"}], "note": note})
+    noted = client.post(
+        "/api/imagegen/plan", json={"connection_id": conn["id"], "cast": [{"name": "Mira"}], "lines": [{"text": "a"}], "note": note}
+    ).json()
     user = asked[2][2][1].content
     assert "Mira —— 长相:wet hair\n  衣服:swimsuit\n  特殊:刚游完泳" in user and "前情:去海边玩" in user
+    # 它没写长相和衣服:照笔记补
+    assert noted["picture"]["people"] == [{"who": "Mira", "tags": "smile", "clothes": "swimsuit", "look": "wet hair"}]
 
 
 def test_note_asks_the_writer_and_returns_the_state(client: TestClient, make_connection, monkeypatch):

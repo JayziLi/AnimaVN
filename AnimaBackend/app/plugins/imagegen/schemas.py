@@ -154,7 +154,7 @@ class PlanOut(BaseModel):
 
 
 class RefIn(BaseModel):
-    """参考图(只有 V4.5 用得上):sprite = 立绘(id 不传 = 这张卡当前立绘包的默认立绘);upload = 上传的(imagegen_refs 的编号)"""
+    """参考图(V4.5 / V5 用得上):sprite = 立绘(id 不传 = 这张卡当前立绘包的默认立绘);upload = 上传的(imagegen_refs 的编号)"""
 
     kind: Literal["sprite", "upload"] = "sprite"
     id: str | None = Field(None, max_length=32)
@@ -223,6 +223,8 @@ class GenerateIn(BaseModel):
     uc_preset: Literal["heavy", "light", "human", "none"] = "none"
     uc: str = Field("", max_length=2000)
     sfw_only: bool = False
+    # 提示词写法(11-15):full = 指导模型写的长相和构图句都带;lite = 精简,长相只用角色名标签 / 卡上写的,不加构图句
+    prompt_detail: Literal["full", "lite"] = "full"
     # 超出免费范围(面积 > 1024²、步数 > 28)也画:每张扣 Anlas
     allow_paid: bool = False
     # 用哪条画图连接;不传 = 老前端,照以前用 NovelAI token

@@ -5,8 +5,10 @@
 - 同一个账号同时只能画一张(多发回 429 Concurrent generation is locked),这里用一把锁排队;偶发 5xx 重试。
 - 账户:/user/subscription 的 tier(3 = Opus)、Anlas、usage.percent(Opus 画 V5 的免费额度还剩百分之几)。
 - 免费范围(Opus):面积不超过 1024×1024、步数不超过 28、一次一张。超出的每张都扣 Anlas。
-- 角色参考(director_reference_*)只有 V4.5 能用(10-09 实测 V5 发了回 500);图要补成 1024×1536 / 1536×1024 / 1472×1472。
+- 角色参考(director_reference_*):V4.5 图要补成 1024×1536 / 1536×1024 / 1472×1472。
   10-09 星绘:V4.5 + 立绘原图、提示词不写长相,一致性最好。
+  V5 以前发了回 500,11-24 NovelAI 上线 V5 的 Precise Reference(11-30 实测 Full / Curated 都行,每张参考 5 Anlas):
+  图照网页裁成一兆像素的桶、没有还原度;连画风参考用关掉「Prefer same outfit」的那种,衣服照指导模型写的画。
 - 多人时默认不给坐标(网页上的「AI's Choice」):10-18 让指导模型定坐标,两个人常被挤在一起画糊、动作对调;
   不给坐标、站位写进英文构图句,同种子重画都好了(用户:「让模型自己根据上下文定,不要限定」)。
 """
@@ -165,17 +167,31 @@ def is_free(width: int, height: int, steps: int) -> bool:
     return width * height <= FREE_PIXELS and steps <= FREE_STEPS
 
 
+def is_v5(model: str) -> bool:
+    return model.startswith("nai-diffusion-5")
+
+
 def supports_reference(model: str) -> bool:
-    """角色参考只有 V4.5 能用"""
-    return model.startswith("nai-diffusion-4-5")
+    """角色参考:V4.5,和 11-24 起的 V5 Full / Curated"""
+    return model.startswith("nai-diffusion-4-5") or model in (V5_FULL, V5_CURATED)
 
 
 REF_CANVASES = ((1024, 1536), (1536, 1024), (1472, 1472))
 
 
-def reference_canvas(data: bytes) -> bytes:
-    """参考图补成 NovelAI 收的尺寸:按长宽比挑最接近的一种,等比缩进去、四周补黑;透明的地方垫白
-    (10-09 的做法,立绘多是透明底)。没装 OpenCV、图读不出来时抛 NaiError"""
+def _v5_buckets() -> tuple[tuple[int, int], ...]:
+    """V5 参考图的 97 个桶(网页前端的表):高从 4096 到 1024 每 64 一档,宽取一兆像素以内最宽的 64 倍数,再横过来一遍"""
+    portrait = [(1048576 // (h * 64) * 64, h) for h in range(4096, 1023, -64)]
+    return (*portrait, *((h, w) for w, h in reversed(portrait[:-1])))
+
+
+REF_BUCKETS_V5 = _v5_buckets()
+
+
+def reference_canvas(data: bytes, model: str = V45_FULL) -> bytes:
+    """参考图弄成 NovelAI 收的尺寸,透明的地方垫白(10-09 的做法,立绘多是透明底)。
+    V4.5:按长宽比挑 REF_CANVASES 里最接近的,等比缩进去、四周补黑;
+    V5:照网页挑长宽比最接近的桶(REF_BUCKETS_V5),等比缩放到盖满、居中裁掉多出来的。没装 OpenCV、图读不出来时抛 NaiError"""
     try:
         import cv2
         import numpy as np
@@ -192,13 +208,21 @@ def reference_canvas(data: bytes) -> bytes:
         alpha = img[:, :, 3:4].astype(np.float32) / 255
         img = (img[:, :, :3].astype(np.float32) * alpha + 255 * (1 - alpha)).astype(np.uint8)
     h, w = img.shape[:2]
-    cw, ch = min(REF_CANVASES, key=lambda s: abs(math.log(s[0] / s[1] * h / w)))
-    scale = min(cw / w, ch / h)
-    nw, nh = max(1, round(w * scale)), max(1, round(h * scale))
-    small = cv2.resize(img, (nw, nh), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)
-    canvas = np.zeros((ch, cw, 3), np.uint8)
-    y, x = (ch - nh) // 2, (cw - nw) // 2
-    canvas[y : y + nh, x : x + nw] = small
+    if is_v5(model):
+        cw, ch = min(REF_BUCKETS_V5, key=lambda s: abs(math.log(s[0] / s[1] * h / w)))
+        scale = max(cw / w, ch / h)
+        nw, nh = max(cw, math.floor(w * scale + 0.5)), max(ch, math.floor(h * scale + 0.5))
+        big = cv2.resize(img, (nw, nh), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LANCZOS4)
+        y, x = (nh - ch) // 2, (nw - cw) // 2
+        canvas = np.ascontiguousarray(big[y : y + ch, x : x + cw])
+    else:
+        cw, ch = min(REF_CANVASES, key=lambda s: abs(math.log(s[0] / s[1] * h / w)))
+        scale = min(cw / w, ch / h)
+        nw, nh = max(1, round(w * scale)), max(1, round(h * scale))
+        small = cv2.resize(img, (nw, nh), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)
+        canvas = np.zeros((ch, cw, 3), np.uint8)
+        y, x = (ch - nh) // 2, (cw - nw) // 2
+        canvas[y : y + nh, x : x + nw] = small
     ok, buf = cv2.imencode(".png", canvas)
     if not ok:
         raise NaiError(500, "参考图编码失败")
@@ -257,12 +281,15 @@ def build_body(r: Request) -> dict:
     if r.variety and not v5:
         params["skip_cfg_above_sigma"] = round(VARIETY_SIGMA * math.sqrt(r.width * r.height / _BASE_PIXELS), 4)
     if r.reference is not None and supports_reference(r.model):
-        # 字段和数值照 10-09 实测的(信息量 1;强度默认 1,玩家可调);只参考人时 base_caption 写 character
+        # 字段和数值照 10-09 实测的(信息量 1;强度默认 1,玩家可调);只参考人时 base_caption 写 character。
+        # V5 的 character&style 默认连衣服一起照搬(网页的「Prefer same outfit」),换成 _anyoutfit 让衣服照提示词;
+        # V5 没有还原度,secondary 照网页发 0
+        style = ("character&style_anyoutfit" if v5 else "character&style") if r.reference.style else "character"
         params.update(
             director_reference_images=[base64.b64encode(r.reference.image).decode()],
             director_reference_descriptions=[
                 {
-                    "caption": {"base_caption": "character&style" if r.reference.style else "character", "char_captions": []},
+                    "caption": {"base_caption": style, "char_captions": []},
                     "legacy_uc": False,
                 }
             ],

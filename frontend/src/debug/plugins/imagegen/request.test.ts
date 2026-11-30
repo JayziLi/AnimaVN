@@ -39,6 +39,13 @@ describe('出图请求', () => {
     expect(r.looks['你']).toEqual(r.looks['阿青']);
   });
 
+  it('参考图:V4.5、V5 都照卡上的带(11-30 用户:有立绘就带,不另设开关)', () => {
+    const v45: ImageGenConfig = { ...DEFAULT_IMAGEGEN_CONFIG, model: 'nai-diffusion-4-5-full' };
+    expect(buildGenerate(v45, DEFAULT_CARD_PREFS, names, order).looks['星绘'].ref).toEqual({ kind: 'sprite', id: null, style: false, strength: 1 });
+    const chosen = { ...DEFAULT_CARD_PREFS, ref: { ...DEFAULT_CARD_PREFS.ref, style: true, strength: 0.6 } };
+    expect(buildGenerate(DEFAULT_IMAGEGEN_CONFIG, chosen, names, order).looks['星绘'].ref).toEqual({ kind: 'sprite', id: null, style: true, strength: 0.6 });
+  });
+
   it('名字和分镜截到后端的上限(40 / 400 个字),不会因为超长被 422 拒掉;emoji 不会被切成半个', () => {
     // 第 400 个字是 emoji(两个 UTF-16 单元):按字截,不能留下半个代理对
     const description = '长'.repeat(399) + '😀' + '多'.repeat(50);
@@ -49,6 +56,12 @@ describe('出图请求', () => {
     expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(r.description)).toBe(false);
     // 没超的原样
     expect(buildGenerate(DEFAULT_IMAGEGEN_CONFIG, DEFAULT_CARD_PREFS, names, order).description).toBe('她靠在窗边');
+  });
+
+  it('提示词写法:默认完整,选了精简照发', () => {
+    expect(buildGenerate(DEFAULT_IMAGEGEN_CONFIG, DEFAULT_CARD_PREFS, names, order).prompt_detail).toBe('full');
+    const c: ImageGenConfig = { ...DEFAULT_IMAGEGEN_CONFIG, promptDetail: 'lite' };
+    expect(buildGenerate(c, DEFAULT_CARD_PREFS, names, order).prompt_detail).toBe('lite');
   });
 
   it('测试出图:固定一幕、不挂在哪条消息上;没选卡叫「她」、用内置的样子、不带参考图', () => {

@@ -136,7 +136,7 @@ export function referenceText(params: GeneratedImage['params']): string {
     return `${ref.style ? `${what} · 连画风一起` : what}${strength}`;
   }
   if (params.reference_note) return `没用(${params.reference_note})`;
-  return params.model && supportsReference(params.model) ? '没用' : '没用(只有 V4.5 能用)';
+  return params.model && !supportsReference(params.model) ? '没用(这个模型不能用)' : '没用';
 }
 
 const dash = (v: number | string | undefined | null) => (v === undefined || v === null || v === '' ? '—' : String(v));
@@ -220,7 +220,7 @@ export function settingsCells(config: ImageGenConfig, prefs: CardImagePrefs): Se
   const ref =
     kind === 'off'
       ? '不用'
-      : `${kind === 'upload' ? '用上传的图' : '用立绘'}${supportsReference(config.model) ? '' : ' · V5 不生效'}`;
+      : `${kind === 'upload' ? '用上传的图' : '用立绘'}${supportsReference(config.model) ? '' : ' · 这个模型不生效'}`;
   return [
     { label: '角色名', value: prefs.nameTag.trim() || '没填(原创角色)' },
     { label: '画风', value: styleFor(config).name },

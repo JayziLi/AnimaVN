@@ -4,6 +4,9 @@
 发给它的话分三段:说明书(玩家能改,插件页「高级」)+ 镜头、字段和输出格式(写死在这里,改说明书也不会把格式改坏)+ 这次的剧情。
 默认关思考(10-09 实测:Haiku 5.5 开着思考一次 3.6–4.8 秒,关掉 1.2–1.5 秒;DeepSeek flash 关思考约 1.25 秒);
 连接不认「关思考」时(有的模型关不掉)退回连接自己的思考设置再试一次。
+11-09 提速(用户要构思 1–2 秒):时间主要花在写字上,所以不再让它写出图理由,分镜压成一句,普通画面的标签限 10 个;
+衣服每次都写(真实对话片段实测「变了才写」漏一半,补出来会错),长相变了才写,漏的由代码照状态笔记补(fill_people)。
+实测 DeepSeek flash:普通画面 3.1 → 2.7 秒(分镜和构图句也去掉是 2.3 / 2.7 秒,用户觉得图容易崩,没采用)。
 设计:docs/superpowers/specs/2026-10-22-imagegen-state-notes-design.md
 """
 
@@ -13,7 +16,7 @@ import asyncio
 import json
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from app.llm.base import ChatMessage
 from app.llm.errors import LLMError
@@ -29,7 +32,7 @@ _ROLE = "你是视觉小说的 CG 导演，负责分镜和画面设计，用一�
 _SERIES = "用户消息里写了上一张 CG 画的是什么：这张要和它连得上（地点、衣服、光线一致），景别和构图换一换。"
 _HOW = (
     "怎么拍：\n"
-    "1. 先在 description 里用两三句中文写分镜：这一刻是什么情绪，画面重点是什么。\n"
+    "1. 先在 description 里用一句中文写分镜：这一刻是什么情绪，画面重点是什么。\n"
     "2. 景别跟着情绪走：要看清表情就靠近，要让环境说话就拉远；别总是中景，别总让两人左右并排。\n"
     "3. 用机位、站位、光线和前后景的虚实，表现人物的关系和距离。\n"
     "4. 画整场戏的情绪，不要把某一句台词照字面画出来。\n"
@@ -83,36 +86,36 @@ DEFAULT_SKILLS = {"manual": SKILL_MANUAL, "auto": SKILL_AUTO, "look": SKILL_LOOK
 
 # 字段和输出格式写死(10-22 用户:字段约定简单些,强调格式;镜头放在字段前面)。
 # 10-22 起不问 nsfw:要不要加 nsfw 标签由代码看标签定(assemble.explicit)
-_FIELDS = (
-    "- until：画面持续到第几句。换地方、换姿势、换衣服、有人来去时写变化的前一句，没变就写最后一句。\n"
-    "- composition：一句全英文，写清镜头、人物位置与关系、动作、光线。\n"
-    "- scene：景别、机位、环境、光影、景深。\n"
-    "- people：画面里出现的人，who 只能用给定的名字，没人写 []。每人写 look（这一刻的长相）、"
-    "clothes（这一刻身上穿戴的全部，光脚、脱掉的也写）、tags（姿势、动作、表情、视线、互动）。\n"
-    "- 除了 description 和 title，都用英文 danbooru 标签，逗号隔开。长相和衣服代码不会补，没写就画不出来；"
-    "角色名标签代码会加，不用写。"
+# 11-09 起不要 reason,分镜压成一句(写字最花时间),示例压成一行。
+# 分镜和构图句试过整个去掉:快 0.5 秒左右,但用户看图觉得容易崩,留着
+_UNTIL = "- until：画面持续到第几句。换地方、换姿势、换衣服时写变化的前一句，没变写最后一句。\n"
+_PICTURE_JSON = (
+    '"description":"一句中文分镜","title":"四到八字","composition":"One English sentence describing the whole picture.",'
+    '"scene":"标签","people":[{"who":"名字","clothes":"标签","tags":"标签"}]'
 )
-_PICTURE_FIELDS = """  "description": "两三句中文分镜",
-  "title": "四到八个字的中文短名",
-  "composition": "One English sentence describing the whole picture.",
-  "scene": "英文标签",
-  "people": [{"who": "给定的名字", "look": "英文标签", "clothes": "英文标签", "tags": "英文标签"}]"""
-_AUTO_HEAD = """  "draw": true,
-  "importance": 2,
-  "reason": "一句中文说明为什么出图",
-  "at": 0,
-"""
 
 
-def format_for(mode: str, camera: str) -> str:
+def _fields(limit: bool) -> str:
+    cap = "，最多 10 个标签" if limit else ""
+    return (
+        "- description：一句中文分镜，30 字内。\n"
+        "- composition：一句全英文，写清镜头、人物位置与关系、动作、光线。\n"
+        f"- scene：景别、机位、环境、光影{cap}。\n"
+        f"- people：画面里的人，who 只能用给定的名字。tags 姿势动作表情视线{cap}；"
+        "clothes 这一刻身上穿戴的全部（没脱就照实写，光脚、脱掉的也写）。长相变了才写 look，没变不写。\n"
+        "- 除了 description、title 和 composition，都用英文 danbooru 标签，逗号隔开。"
+    )
+
+
+def format_for(mode: str, camera: str, limit: bool = True) -> str:
     """字段和输出格式(写死,改说明书也改不坏)。pov 只在「指导模型挑」镜头时让它写
-    (10-18:定死第三人称时示例里还写着 pov true,自相矛盾)"""
-    fields = ("- at：这一刻从第几句开始。\n" if mode == "auto" else "") + _FIELDS
-    out = f"字段：\n{fields}\n\n只输出一个 JSON，不要代码块或其他文字，按这个顺序：\n{{\n"
-    out += (_AUTO_HEAD if mode == "auto" else "") + '  "until": 0,\n' + _PICTURE_FIELDS
-    out += ',\n  "pov": false\n}' if camera == "auto" else "\n}"
+    (10-18:定死第三人称时示例里还写着 pov true,自相矛盾)。limit = scene 和 tags 各限 10 个标签"""
+    fields = ("- at：这一刻从第几句开始。\n" if mode == "auto" else "") + _UNTIL + _fields(limit)
+    out = f"字段：\n{fields}\n\n只输出一个 JSON，不要代码块，按这个顺序：\n{{"
+    out += ('"draw":true,"importance":2,"at":0,' if mode == "auto" else "") + '"until":0,' + _PICTURE_JSON
+    out += ',"pov":false}' if camera == "auto" else "}"
     if mode == "auto":
-        out += "\ndraw 为 false 时，只输出 draw、importance、reason 三个字段。"
+        out += "\ndraw 为 false 时，只输出 draw、importance。"
     return out
 
 
@@ -334,7 +337,8 @@ def messages_for(
     system += "\n\n" + CAMERA_NOTES.get(ctx.camera, CAMERA_NOTES["pov"])
     if ctx.sfw_only:
         system += "\n\n" + SFW_NOTE
-    system += "\n\n" + format_for(mode, ctx.camera)
+    limit = True
+    system += "\n\n" + format_for(mode, ctx.camera, limit)
     user = context_text(ctx, mode)
     return [ChatMessage(role="system", content=system), ChatMessage(role="user", content=user)]
 
@@ -488,6 +492,20 @@ def to_result(
     return result
 
 
+def fill_people(plan: Plan, note: Note | None, cast: list[Who]) -> Plan:
+    """指导模型没写的长相、衣服由代码补:先照上一条回复的状态笔记,没有就照卡上平时的样子"""
+    noted = {p.who: p for p in (note.people if note else ())}
+    usual = {w.name: w for w in cast}
+
+    def one(p: Person) -> Person:
+        n, w = noted.get(p.who), usual.get(p.who)
+        look = p.look or (n.look if n else "") or (w.look if w else "")
+        clothes = p.clothes or (n.clothes if n else "") or (w.outfit if w else "")
+        return replace(p, look=look, clothes=clothes)
+
+    return replace(plan, people=tuple(one(p) for p in plan.people))
+
+
 def to_note(data: dict) -> Note:
     """状态笔记:字段类型不对的按能用的读;一个人都没写、也没写经过的算没记成"""
     people: list[NotePerson] = []
@@ -522,8 +540,9 @@ def _with_thinking(conn: ApiConnection, thinking: str | None) -> ApiConnection:
 
 
 # 10-31 用户:DeepSeek 偶尔一卡几分钟(10-30 一次 5 分钟,SDK 默认要等满 10 分钟)。
-# 这么久没回就再发一份,两份谁先回用谁;第一份不打断,本来就慢的模型照样能用
-RESEND_AFTER = 10.0
+# 这么久没回就再发一份,两份谁先回用谁;第一份不打断,本来就慢的模型照样能用。
+# 11-09 从 10 秒提到 5 秒:精简以后正常一次 2–3 秒,实测最慢 3.8 秒
+RESEND_AFTER = 5.0
 GIVE_UP_AFTER = 60.0
 
 

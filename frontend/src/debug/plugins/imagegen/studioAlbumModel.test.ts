@@ -153,7 +153,7 @@ describe('右栏的字', () => {
     expect(modelName(undefined)).toBe('—');
   });
 
-  it('参考图:带了 / 设了没带上 / V4.5 没用 / V5 用不了', () => {
+  it('参考图:带了 / 设了没带上 / 没用 / 不认识的模型用不了', () => {
     expect(referenceText({ model: 'nai-diffusion-4-5-full', reference: { who: '刻晴', kind: 'sprite', id: null, style: false } })).toBe(
       '用了默认立绘',
     );
@@ -171,7 +171,9 @@ describe('右栏的字', () => {
     );
     expect(referenceText({ model: 'nai-diffusion-4-5-full', reference: null, reference_note: '立绘读不到' })).toBe('没用(立绘读不到)');
     expect(referenceText({ model: 'nai-diffusion-4-5-full' })).toBe('没用');
-    expect(referenceText({ model: 'nai-diffusion-5-full' })).toBe('没用(只有 V4.5 能用)');
+    // 11-24 起 V5 也能带参考图
+    expect(referenceText({ model: 'nai-diffusion-5-full' })).toBe('没用');
+    expect(referenceText({ model: 'nai-diffusion-3' })).toBe('没用(这个模型不能用)');
   });
 
   it('生成参数五行;缺的写「—」', () => {
@@ -183,9 +185,9 @@ describe('右栏的字', () => {
       { label: '尺寸', value: '1216 × 832' },
       { label: '步数 · 引导', value: '23 · 5.7' },
       { label: '种子', value: '2061208307' },
-      { label: '参考图', value: '没用(只有 V4.5 能用)' },
+      { label: '参考图', value: '没用' },
     ]);
-    expect(paramRows(img('b')).map((r) => r.value)).toEqual(['—', '—', '— · —', '—', '没用(只有 V4.5 能用)']);
+    expect(paramRows(img('b')).map((r) => r.value)).toEqual(['—', '—', '— · —', '—', '没用']);
   });
 
   it('11-07 起记的连接和用时接在后面;老图没记就不显示', () => {
@@ -271,15 +273,16 @@ describe('舞台「放在哪」', () => {
 describe('设置摘要', () => {
   const config: ImageGenConfig = { ...DEFAULT_IMAGEGEN_CONFIG, model: 'nai-diffusion-5-full' };
 
-  it('角色名、画风、参考图(V5 不生效)、自动出图', () => {
+  it('角色名、画风、参考图(V5 也生效,不认识的模型不生效)、自动出图', () => {
     const cells = settingsCells(config, { ...DEFAULT_CARD_PREFS, nameTag: 'keqing (genshin impact)' });
     expect(cells.map((c) => [c.label, c.value])).toEqual([
       ['角色名', 'keqing (genshin impact)'],
       ['画风', 'fuzichoco + rella'],
-      ['参考图', '用立绘 · V5 不生效'],
+      ['参考图', '用立绘'],
       ['自动出图', '开'],
     ]);
     expect(cells[2].help).toBeTruthy();
+    expect(settingsCells({ ...config, model: 'nai-diffusion-3' }, DEFAULT_CARD_PREFS)[2].value).toBe('用立绘 · 这个模型不生效');
   });
 
   it('11-07 起画风、自动出图都是这张卡自己的:选的画风、V4.5 的参考图、关掉的自动出图、没填角色名', () => {

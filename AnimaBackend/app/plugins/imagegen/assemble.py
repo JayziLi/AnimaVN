@@ -166,6 +166,13 @@ def natural(plan: Plan, looks: dict[str, Look], style: Style) -> str:
     ]
     return ". ".join(x.rstrip(" .") for x in parts if x) or "scenery"
 
+def _lite_face(look: Look | None) -> str:
+    """精简写法的长相:只用卡上固定的 —— 有角色名标签就靠标签(NovelAI 认得,长相一致);带了参考图靠参考图;
+    都没有(原创角色、玩家)用卡上写的长相"""
+    if look is None or look.name_tag or look.ref:
+        return ""
+    return look.tags
+
 
 def assemble(
     plan: Plan,
@@ -176,8 +183,11 @@ def assemble(
     uc: str = "",
     quality: str = QUALITY,
     sfw_only: bool = False,
+    lite: bool = False,
 ) -> Assembled:
-    """uc = 反向预设 + 玩家另外写的反向;quality = 质量词原文(空串 = 不加),都由调用方按最后用的模型挑好"""
+    """uc = 反向预设 + 玩家另外写的反向;quality = 质量词原文(空串 = 不加),都由调用方按最后用的模型挑好。
+    lite = 精简写法(11-15 用户:「用精简的吧 允许玩家在设置里设置」):不用指导模型每张写的长相(_lite_face)、不加构图句,
+    场景、这一刻穿的、动作表情照旧。V5 认得的角色只靠角色名就很一致,指导模型写的长相细节(耳朵红、脸红)反而会画歪"""
     nsfw = (plan.nsfw or explicit(plan)) and not sfw_only
     people = list(plan.people)
     if plan.pov:
@@ -219,6 +229,8 @@ def assemble(
     for person, gender in zip(people, genders, strict=True):
         look = looks.get(person.who)
         face, outfit = _wears(person, look, nsfw)
+        if lite:
+            face = _lite_face(look)
         base = "girl" if gender == "female" else "boy"
         prompt = join(base, look.name_tag if look else "", face, outfit, person.tags)
         chars.append(CharPrompt(prompt=prompt, negative=look.negative if look else ""))
@@ -226,7 +238,7 @@ def assemble(
     # 构图那句接在场景标签后面、画风前面;句子里有逗号,不能进 join(会被拆开去重)
     head = join(", ".join(count), style.artists, plan.scene)
     tail = join(head, style.tags, quality)[len(head):]
-    sentence = sentence_of(plan.composition)
+    sentence = "" if lite else sentence_of(plan.composition)
     return Assembled(
         prompt=f"{head}, {sentence}{tail}" if sentence else head + tail,
         negative=join(uc, style.negative, *guards),

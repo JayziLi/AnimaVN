@@ -7,13 +7,13 @@
 import type { CheckResult, ConnKind, GeneratedImage, ImageConn, ImageConnPatch, NaiAccount } from './api';
 import {
   anlasCost,
+  isV45,
   NOISES,
   qualityOptions,
   REFERENCE_ANLAS,
   SAMPLERS,
   sizeOf,
   snapSide,
-  supportsReference,
   usesReference,
   type CardImagePrefs,
   type ImageGenConfig,
@@ -226,7 +226,7 @@ export function connOption(c: Pick<ImageConn, 'name' | 'kind'>): string {
 export function moreSummary(c: Pick<ImageGenConfig, 'model' | 'steps' | 'scale' | 'sampler' | 'noise' | 'seed'>): string {
   const sampler = (SAMPLERS.find((s) => s.value === c.sampler)?.name ?? c.sampler).replace(/[(（].*$/, '').trim();
   // 只有 V4.5 能选噪声调度,V5 固定 Karras
-  const noise = supportsReference(c.model) ? (NOISES.find((n) => n.value === c.noise)?.name ?? c.noise) : 'Karras';
+  const noise = isV45(c.model) ?(NOISES.find((n) => n.value === c.noise)?.name ?? c.noise) : 'Karras';
   return [`步数 ${c.steps}`, `引导 ${c.scale.toFixed(1)}`, sampler, noise, c.seed === null ? '种子随机' : `种子 ${c.seed}`].join(' · ');
 }
 

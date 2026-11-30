@@ -112,12 +112,14 @@ describe('画图连接', () => {
     expect(costText('sdapi', 0)).toBe('本地');
     expect(novelaiCost(c, { w: 1344, h: 768 }, true, false)).toBe(0);
     expect(novelaiCost(c, { w: 1344, h: 768 }, true, true)).toBe(5);
-    expect(trialCost({ kind: 'novelai' }, c, DEFAULT_CARD_PREFS, undefined, true, screen)).toBe('免费');
-    expect(trialCost({ kind: 'novelai' }, { ...c, steps: 40 }, DEFAULT_CARD_PREFS, undefined, true, screen)).toMatch(/^扣 \d+ Anlas$/);
+    expect(trialCost({ kind: 'novelai' }, c, DEFAULT_CARD_PREFS, undefined, false, screen)).toBe('免费');
+    expect(trialCost({ kind: 'novelai' }, { ...c, steps: 40 }, DEFAULT_CARD_PREFS, undefined, false, screen)).toMatch(/^扣 \d+ Anlas$/);
     // 不是 Opus:V5 1344×768、23 步扣 26(10-09 在 Tablet 上实扣)
     const tablet = { tier: 1, active: true, anlas: 100, v5_percent: null, v5_next_percent_s: null };
-    expect(trialCost({ kind: 'novelai' }, c, DEFAULT_CARD_PREFS, tablet, true, screen)).toBe('扣 26 Anlas');
-    // V4.5 带立绘参考另加 5;没选卡不带参考图
+    expect(trialCost({ kind: 'novelai' }, c, DEFAULT_CARD_PREFS, tablet, false, screen)).toBe('扣 26 Anlas');
+    // 带立绘参考另加 5(V5 11-30 实测免费尺寸也只扣这 5,V4.5 一样);没选卡不带参考图
+    expect(trialCost({ kind: 'novelai' }, c, DEFAULT_CARD_PREFS, undefined, true, screen)).toBe('扣 5 Anlas');
+    expect(trialCost({ kind: 'novelai' }, c, DEFAULT_CARD_PREFS, tablet, true, screen)).toBe('扣 31 Anlas');
     const v45 = { ...c, model: 'nai-diffusion-4-5-full' };
     expect(trialCost({ kind: 'novelai' }, v45, DEFAULT_CARD_PREFS, undefined, true, screen)).toBe('扣 5 Anlas');
     expect(trialCost({ kind: 'novelai' }, v45, DEFAULT_CARD_PREFS, undefined, false, screen)).toBe('免费');
