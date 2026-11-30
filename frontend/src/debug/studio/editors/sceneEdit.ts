@@ -179,3 +179,99 @@ export function sideCount(
 export function sharedDeleteNote(cardCount: number | undefined, unit: '张' | '首'): string | null {
   return cardCount && cardCount >= 2 ? `这个包被 ${cardCount} 张卡用,删了它们都没有这${unit}了` : null;
 }
+
+/** 背景竖屏焦点的写库排队(见 focusSaver) */
+export interface FocusSaver {
+  /**
+   * 这张背景要存成 x(松手、方向键按一下都算);停手 delay 毫秒才写。换了一张背景接着调的,上一张没写的先写掉。
+   * stored 是库里现在的值:和它一样、这张也没有没写完的就不用存,返回 false(外面直接清草稿);要存返回 true(草稿留着等 onSettled)
+   */
+  set(id: string, x: number, stored: number): boolean;
+  /** 没写的马上写(关掉这一栏、换包时);前一个请求还在路上就等它回来接着写 */
+  flush(): void;
+  /** 这张背景还有没写完的(排着的、在路上的) */
+  busy(id: string): boolean;
+  /** 这张背景要删了:排着没写的不写了(不然删完还发一个 PUT,报找不到);已经在路上的管不了 */
+  drop(id: string): void;
+}
+
+/**
+ * 背景的竖屏焦点「停手再写库」(和 CG 焦点、立绘位置一样停手 400ms)。
+ * 舞台上连按方向键每一下都算松手:以前一下发一个请求,第一个回来就把本地草稿清掉 → 框被拽回旧值、后面几下白按;
+ * 几个请求同时在路上,后端处理先后不定,库里最后存的也不一定是最后按到的那个。
+ * 这里:停手 delay 毫秒才写最后那个值;同一时间只有一个请求在路上(回来了再写排着的),先后乱不了;
+ * 一张背景排着的、在路上的都没了才叫 onSettled —— 外面这时才清草稿、改用库里的值。
+ * send 失败也算这次完了(外面的 patch 自己报错、重新读过)。
+ */
+export function focusSaver({
+  send,
+  onSettled,
+  delay = 400,
+}: {
+  send: (id: string, x: number) => Promise<unknown>;
+  onSettled: (id: string, x: number) => void;
+  delay?: number;
+}): FocusSaver {
+  /** 还在等停手的那一张 */
+  let pending: { id: string; x: number } | null = null;
+  /** 停手时间到了、等前一个请求回来就写的(按先后,一张一个) */
+  const ready = new Map<string, number>();
+  let flying: string | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const stopTimer = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  };
+  const busy = (id: string) => pending?.id === id || ready.has(id) || flying === id;
+
+  const pump = () => {
+    if (flying !== null) return;
+    const first = ready.entries().next();
+    if (first.done) return;
+    const [id, x] = first.value;
+    ready.delete(id);
+    flying = id;
+    // send 同步抛错也当失败,照样往下走
+    void new Promise((resolve) => resolve(send(id, x)))
+      .catch(() => undefined)
+      .then(() => {
+        flying = null;
+        // 这张又改过(排着下一次):草稿还留着,等最后那次回来
+        if (!busy(id)) onSettled(id, x);
+        pump();
+      });
+  };
+
+  const flush = () => {
+    stopTimer();
+    if (pending) {
+      ready.delete(pending.id);
+      ready.set(pending.id, pending.x);
+      pending = null;
+    }
+    pump();
+  };
+
+  const set = (id: string, x: number, stored: number) => {
+    // 只有这张没有排着 / 在路上的,库里的值才作数;有的话库里马上会变成别的,回到原值也得写
+    //(先 → 再 ←:51 还在路上按回 50,不写的话 51 回来库里就停在 51)
+    if (x === stored && !busy(id)) return false;
+    if (pending && pending.id !== id) flush();
+    // 排着的旧值不要了,等这次停手写新的
+    ready.delete(id);
+    pending = { id, x };
+    stopTimer();
+    timer = setTimeout(flush, delay);
+    return true;
+  };
+
+  const drop = (id: string) => {
+    ready.delete(id);
+    if (pending?.id !== id) return;
+    pending = null;
+    stopTimer();
+  };
+
+  return { set, flush, busy, drop };
+}

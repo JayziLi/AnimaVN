@@ -19,7 +19,7 @@ import { Stage } from '../../vn/ui/Stage';
 import type { Notify, PackSync } from '../types';
 import { Btn, Inspector } from '../ui';
 import { BackgroundInspector } from './BackgroundInspector';
-import { bgmTag, defaultBgmOptions, sharedDeleteNote, type BgmChoice, type BgmTag } from './sceneEdit';
+import { bgmTag, defaultBgmOptions, focusSaver, sharedDeleteNote, type BgmChoice, type BgmTag } from './sceneEdit';
 import { SCENE_ACCEPT, UPLOAD_STATE, useSceneAssets, type SceneUploadTile } from './useSceneAssets';
 
 /** 舞台右上角两个开关:这次打开调试台里一直记着(换包、换栏回来还是原样) */
@@ -68,9 +68,24 @@ export function BackgroundPackEditor({
   const toggleSprite = () => setShowSprite((v) => (stagePrefs.sprite = !v));
   const togglePhone = () => setPhone((v) => (stagePrefs.phone = !v));
 
-  // ---- 焦点:拖的时候只改这里(舞台、滑块跟手),松手再写库 ----
+  // ---- 焦点:拖的时候只改这里(舞台、滑块跟手);松手(方向键每按一下也算)后停手 400ms 再写库,
+  //      和 CG 焦点一样 —— 连按方向键不会一下发一串请求,第一个回来也不会把框拽回旧值 ----
   const [focusDraft, setFocusDraft] = useState<{ id: string; v: number } | null>(null);
   const focus = selected ? (focusDraft?.id === selected.id ? focusDraft.v : selected.focus_x) : 50;
+  // 写库时要最新的 patch(每次渲染都是新函数)
+  const patchRef = useRef(ops.patch);
+  useEffect(() => {
+    patchRef.current = ops.patch;
+  });
+  const [focusSave] = useState(() =>
+    focusSaver({
+      send: (id, x) => patchRef.current(id, { focus_x: x }),
+      // 这张都存完了才清草稿;草稿已经不是存进去的那个值(又拖起来了)就留着
+      onSettled: (id, x) => setFocusDraft((d) => (d?.id === id && d.v === x ? null : d)),
+    }),
+  );
+  // 关掉这一栏、换包时没写的立刻写
+  useEffect(() => () => focusSave.flush(), [focusSave]);
   const changeFocus = (v: number, commit: boolean) => {
     if (!selected) return;
     const id = selected.id;
@@ -80,11 +95,8 @@ export function BackgroundPackEditor({
     }
     const next = Math.round(Math.min(100, Math.max(0, v)));
     setFocusDraft({ id, v: next });
-    if (next === selected.focus_x) {
-      setFocusDraft(null);
-      return;
-    }
-    void ops.patch(id, { focus_x: next }).finally(() => setFocusDraft((d) => (d?.id === id ? null : d)));
+    // 和库里一样、也没有没写完的就不用存,草稿直接清掉(还有排着 / 在路上的照样存,判断在 focusSaver.set 里)
+    if (!focusSave.set(id, next, selected.focus_x)) setFocusDraft(null);
   };
 
   // ---- 试听:舞台左下角(这张背景切过来时放的那首)、右栏(下拉里选的那首) ----
@@ -242,7 +254,13 @@ export function BackgroundPackEditor({
           onMakeDefault={() => ops.makeDefault(selected.id)}
           onFocus={changeFocus}
           onReplace={() => replaceInput.current?.click()}
-          onDelete={() => ops.remove(selected.id)}
+          onDelete={() => {
+            const id = selected.id;
+            focusSave.drop(id);
+            // 排着的值作废了,草稿也清掉:删除失败、这张还在的话,画面上的焦点得和库里一样
+            setFocusDraft((d) => (d?.id === id ? null : d));
+            ops.remove(id);
+          }}
         />
       ) : (
         <Inspector label="背景">
