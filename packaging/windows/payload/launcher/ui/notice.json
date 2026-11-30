@@ -1,11 +1,12 @@
 {
   "banner": {
     "image": "banner.jpg",
-    "version": "2026.10.28",
+    "version": "2026.11.30",
     "caption": "Windows 整合包",
     "url": "https://github.com/JayziLi/AnimaVN/releases/latest"
   },
   "log": [
+    { "title": "四个自带角色；语音接 Fish / MiniMax，生图能接本地 SD，加了 Gemini 接口", "date": "11/30", "url": "https://github.com/JayziLi/AnimaVN/releases/tag/v2026.11.30", "tag": "发布" },
     { "title": "纸面风格的新界面：封面、选角色、对话框、局内菜单", "date": "10/28", "url": "https://github.com/JayziLi/AnimaVN/releases/tag/v2026.10.28", "tag": "发布" },
     { "title": "仓库改名：现在叫 JayziLi/AnimaVN", "date": "10/28", "url": "https://github.com/JayziLi/AnimaVN", "tag": "更新" },
     { "title": "第一版 Windows 整合包：解压，双击就能玩", "date": "10/17", "url": "https://github.com/JayziLi/AnimaVN/releases/tag/v2026.10.17", "tag": "发布" }

@@ -14,8 +14,8 @@ AnimaBackend\.venv\Scripts\python packaging\windows\build.py --version 2026.10.1
 
 | 文件 | 是什么 |
 |---|---|
-| `AnimaVN-<版本>-windows.zip` | 整合包，约 155 MB |
-| `AnimaVN-<版本>-update.zip` | 更新包，约 21 MB：只有代码和页面，「更新.bat」下载的就是它 |
+| `AnimaVN-<版本>-windows.zip` | 整合包，约 265 MB |
+| `AnimaVN-<版本>-update.zip` | 更新包，约 120 MB：只有代码和页面（自带角色的立绘和三个音乐包在 `AnimaBackend/app/seed_data` 里，占了大半），「更新.bat」下载的就是它 |
 | `latest.json` | 更新器读的：最新版本、运行环境指纹、两个包的大小和 SHA-256 |
 | `stage/AnimaVN/` | 解压后的样子，可以直接双击里面的 `AnimaVN.bat` 试 |
 

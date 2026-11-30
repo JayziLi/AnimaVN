@@ -61,7 +61,7 @@ QQ 交流群：**1102712942**
 - **SillyTavern 角色卡直接导入**：无缝承接酒馆生态，直接导入角色卡（PNG / JSON）、卡内世界书与预设，内置 89 个宏引擎；38 张 Chub 样本卡导入导出测试通过，核心请求组装逻辑与酒馆一致，已有角色开箱即玩。
 - **Galgame 级视听演出**：AI 逐句切分台词与动作；25 MB 本地模型自动挑选立绘表情，上传自动识脸对齐头部，背景与 BGM 随情节自然流转。
 - **即时语音与双语配音**：直连本地 GPT-SoVITS 合成语音（RTX 5090 约 0.6–1.2 秒/句），原生支持音色自适应的「日语配音 + 中文字幕」。
-- **开箱即用，零配置起步**：Windows 整合包约 160 MB 免装环境，自带 DeepSeek娘、Claude娘、Gemini娘、GPT娘（共 50 个表情、22 张现代日常场景与专属音乐），填入 API 即可开玩。
+- **开箱即用，零配置起步**：Windows 整合包约 270 MB 免装环境，自带 DeepSeek娘、Claude娘、Gemini娘、GPT娘（共 50 个表情、22 张现代日常场景与专属音乐），填入 API 即可开玩。
 - **全功能局内工坊与控制台**：按 Esc 随时调整卡面、预设与插件；内置 Token 预算可视化与世界书命中回溯，无需切出游戏即可调优。
 
 ---
@@ -146,7 +146,7 @@ QQ 交流群：**1102712942**
 
 ### Windows 整合包（推荐）
 
-1. 下载整合包 `AnimaVN-日期-windows.zip`（约 160 MB）：
+1. 下载整合包 `AnimaVN-日期-windows.zip`（约 270 MB）：
    - 国内用户推荐 [**魔搭（ModelScope）**](https://www.modelscope.cn/models/JayziLi/AnimaVN/files)
    - 海外用户可访问 [**GitHub Release**](https://github.com/JayziLi/AnimaVN/releases/latest)
 2. 解压到任意目录（请勿放在 `C:\Program Files`）。

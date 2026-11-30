@@ -3,7 +3,7 @@ annotated-doc==0.0.4
 annotated-types==0.7.0
 anthropic==0.116.0
 anyio==4.14.1
-av==18.1.0
+av==18.1.1
 bottle==0.13.4
 certifi==2026.6.17
 cffi==2.1.0

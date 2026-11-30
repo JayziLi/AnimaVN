@@ -63,7 +63,7 @@ QQ Group (Chinese Community): **1102712942**
 - **Direct SillyTavern Character Card Import**: Seamlessly tap into the SillyTavern ecosystem. Import character cards (PNG / JSON), embedded lorebooks (World Info), and presets directly. Powered by an engine supporting 89 built-in macros, verified across 38 Chub sample cards for bit-for-bit import/export parity, with request assembly logic identical to SillyTavern. Your existing cards work out of the box.
 - **Galgame-Grade Audiovisual Direction**: The AI segments dialogue and actions line by line. A lightweight 25 MB local model automatically matches sprite expressions, while uploaded portraits automatically detect faces and align head heights. Backgrounds and BGM transition naturally alongside the narrative.
 - **Instant Speech & Bilingual Dubbing**: Direct local GPT-SoVITS voice synthesis (~0.6–1.2s per line on an RTX 5090), with native support for timbre-adaptive "Japanese voice acting + Chinese subtitles".
-- **Zero-Config, Ready to Play**: A ~160 MB Windows standalone package requires no environment setup. Comes preloaded with DeepSeek-chan, Claude-chan, Gemini-chan, and GPT-chan (50 expressions, 22 modern daily backgrounds, and custom soundtracks). Just add an API key and play.
+- **Zero-Config, Ready to Play**: A ~270 MB Windows standalone package requires no environment setup. Comes preloaded with DeepSeek-chan, Claude-chan, Gemini-chan, and GPT-chan (50 expressions, 22 modern daily backgrounds, and custom soundtracks). Just add an API key and play.
 - **In-Game Workshop & Debug Console**: Press Esc anytime to tweak character cards, presets, and plugins. Built-in token budget visualization and lorebook activation inspection let you fine-tune prompts without ever leaving the game.
 
 ---
@@ -148,7 +148,7 @@ Most character cards, presets, and chat histories configured in SillyTavern can 
 
 ### Windows One-Click Package (Recommended)
 
-1. Download the standalone package `AnimaVN-<date>-windows.zip` (approx. 160 MB):
+1. Download the standalone package `AnimaVN-<date>-windows.zip` (approx. 270 MB):
    - Users in China: Recommended via [**ModelScope**](https://www.modelscope.cn/models/JayziLi/AnimaVN/files)
    - International users: Available on [**GitHub Releases**](https://github.com/JayziLi/AnimaVN/releases/latest)
 2. Extract to any folder (avoid `C:\Program Files`).
