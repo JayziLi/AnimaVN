@@ -1,5 +1,7 @@
 import hashlib
 import shutil
+import sys
+import zipfile
 
 import pytest
 
@@ -144,6 +146,134 @@ def test_apply_update_rolls_back_when_a_move_fails(tmp_path):
     for item in ITEMS:
         assert (root / MARKER[item]).read_text() == "old", item
     assert not (root / update.OLD_DIR).exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="文件被开着就改不了文件夹名,只有 Windows 这样")
+def test_a_file_held_open_while_moving_the_old_version_loses_nothing(tmp_path, monkeypatch):
+    # 资源管理器 / 杀毒软件 / 编辑器一直开着 web 里的一个文件:web 整个挪不走。
+    # 以前改用「先复制再删」,删到一半报错,回滚又把复制好的那份删了,web 只剩一半还说「已经退回原来的版本」
+    monkeypatch.setattr(update.time, "sleep", lambda s: None)
+    root = _game(tmp_path / "AnimaVN", "old")
+    (root / "web" / "index.html").write_text("old")
+    (root / "web" / "assets").mkdir()
+    (root / "web" / "assets" / "app.js").write_text("old")
+    before = sorted(p.relative_to(root).as_posix() for p in (root / "web").rglob("*"))
+    new = _game(tmp_path / "new" / "AnimaVN", "new")
+
+    with open(root / "web" / "debug.html", "rb"):
+        with pytest.raises(update.UpdateError) as e:
+            update.apply_update(root, new, ITEMS)
+
+    assert sorted(p.relative_to(root).as_posix() for p in (root / "web").rglob("*")) == before
+    for item in ITEMS:
+        assert (root / MARKER[item]).read_text() == "old", item
+    assert not (root / update.OLD_DIR).exists()
+    assert "已经退回原来的版本" in str(e.value)  # 真的都退回去了,这句话才对
+
+
+def _stuck_web(root, new):
+    """换 web 放新版时出错,把原来的 web 挪回去时也出错(还被占着)"""
+    calls = []
+
+    def flaky_move(src, dst):
+        calls.append(src)
+        if len(calls) == 4 or src.replace("\\", "/").endswith(update.OLD_DIR + "/web"):
+            raise PermissionError("文件被占用")
+        return shutil.move(src, dst)
+
+    update.apply_update(root, new, ITEMS, move=flaky_move)
+
+
+def test_when_rollback_cannot_put_something_back_the_backup_is_kept(tmp_path):
+    root = _game(tmp_path / "AnimaVN", "old")
+    new = _game(tmp_path / "new" / "AnimaVN", "new")
+
+    with pytest.raises(update.UpdateStuck) as e:
+        _stuck_web(root, new)
+
+    # 挪不回去的那样还在 _update_old 里,没被删;别的照样退回去了;提示里说了是哪样、在哪
+    assert (root / update.OLD_DIR / "web" / "debug.html").read_text() == "old"
+    assert (root / "AnimaBackend" / "app" / "main.py").read_text() == "old"
+    assert "web" in str(e.value) and update.OLD_DIR in str(e.value)
+
+
+def test_update_refuses_to_start_while_last_times_backup_is_still_there(tmp_path):
+    root = _game(tmp_path / "AnimaVN", "old")
+    new = _game(tmp_path / "new" / "AnimaVN", "new")
+    with pytest.raises(update.UpdateStuck):
+        _stuck_web(root, new)
+    new = _game(tmp_path / "new2" / "AnimaVN", "new")
+
+    with pytest.raises(update.UpdateStuck):  # 游戏停在没换完的样子,main 不能接着说「还是原来的版本」
+        update.apply_update(root, new, ITEMS)
+
+    assert (root / update.OLD_DIR / "web" / "debug.html").read_text() == "old"  # 上次留下的原版没被删
+
+
+def test_leftovers_of_a_finished_update_do_not_block_the_next_one(tmp_path):
+    # 上次更新成功了,只是 _update_old 没删干净(删的时候杀毒软件拿着):下次照常更新,顺手删掉
+    root = _game(tmp_path / "AnimaVN", "old")
+    (root / update.OLD_DIR / "web").mkdir(parents=True)
+    (root / update.OLD_DIR / "web" / "debug.html").write_text("older")
+    new = _game(tmp_path / "new" / "AnimaVN", "new")
+
+    update.apply_update(root, new, ITEMS)
+
+    assert (root / "web" / "debug.html").read_text() == "new"
+    assert not (root / update.OLD_DIR).exists()
+
+
+def test_main_does_not_say_nothing_changed_when_rollback_got_stuck(tmp_path, monkeypatch, capsys):
+    import common
+
+    data = tmp_path / "AnimaBackend" / "data"
+    monkeypatch.setattr(common, "ROOT", tmp_path)
+    monkeypatch.setattr(common, "DATA", data)
+    monkeypatch.setattr(common, "LOCK", data / "launcher.lock")
+    monkeypatch.setattr(common, "VERSION_FILE", tmp_path / "version.json")
+    (tmp_path / "version.json").write_text('{"version": "2026.10.17", "runtime": "rt-1", "sources": []}', "utf-8")
+    source = {"name": "魔搭", "base": "https://ms.example/", "page": "https://ms.example/page"}
+    remote = {"version": "2026.10.20", "runtime": "rt-1", "update": {"file": "u.zip", "size": 1, "sha256": "x"}}
+    monkeypatch.setattr(update, "fetch_manifest", lambda sources, get: (source, remote))
+
+    def fake_download(sources, info, dest):
+        with zipfile.ZipFile(dest, "w") as z:
+            z.writestr("AnimaVN/web/debug.html", "new")
+
+    def stuck(root, new_root, items):
+        raise update.UpdateStuck("有几样没退回去:web")
+
+    monkeypatch.setattr(update, "download_any", fake_download)
+    monkeypatch.setattr(update, "apply_update", stuck)
+
+    assert update.main() == 1
+    out = capsys.readouterr().out
+    assert "没退回去" in out and "还是原来的版本" not in out
+
+
+def test_main_stops_before_downloading_when_last_update_was_left_half_done(tmp_path, monkeypatch, capsys):
+    # 上次回滚卡住、原版还在 _update_old:游戏停在没换完的样子,不能说「还是原来的版本」,也别白下一遍更新包
+    import common
+
+    data = tmp_path / "AnimaBackend" / "data"
+    monkeypatch.setattr(common, "ROOT", tmp_path)
+    monkeypatch.setattr(common, "DATA", data)
+    monkeypatch.setattr(common, "LOCK", data / "launcher.lock")
+    monkeypatch.setattr(common, "VERSION_FILE", tmp_path / "version.json")
+    (tmp_path / "version.json").write_text('{"version": "2026.10.17", "runtime": "rt-1", "sources": []}', "utf-8")
+    old = tmp_path / update.OLD_DIR
+    (old / "web").mkdir(parents=True)
+    (old / "web" / "debug.html").write_text("old")
+    (old / update.STUCK_NOTE).write_text("上次没换完", "utf-8")
+    asked = []
+    monkeypatch.setattr(update, "fetch_manifest", lambda sources, get: asked.append(1))
+
+    assert update.main() == 1
+
+    out = capsys.readouterr().out
+    assert "上次更新没换完" in out and "还是原来的版本" not in out
+    assert asked == []  # 没去问新版,更没下载
+    assert (old / "web" / "debug.html").read_text() == "old"  # 原版一点没动
 
 
 def test_apply_update_refuses_incomplete_package(tmp_path):

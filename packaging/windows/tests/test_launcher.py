@@ -99,3 +99,27 @@ def test_unpack_only_waits_for_another_window_that_is_unpacking(tmp_path, monkey
     finally:
         common.release(held)
     assert (tmp_path / common.RUNTIME_ZIP).exists()
+
+
+def test_game_pages_are_rechecked_after_an_update_but_hashed_scripts_are_cached(tmp_path):
+    # 不发缓存头时,游戏窗口 / 浏览器会按「装了多久」自己估一个保鲜期,更新完还拿缓存里的旧 debug.html。
+    # 页面每次回来问一下(没变就是本机 304),带哈希的 js / css 内容变了名字就变,可以一直缓存(和 deploy/nginx.conf 一样)
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "debug.html").write_text("<html>游戏</html>", "utf-8")
+    (tmp_path / "index.html").write_text("<html>跳到 debug.html</html>", "utf-8")
+    (tmp_path / "assets" / "debug-AbCdEfGh.js").write_text("console.log(1)", "utf-8")
+    (tmp_path / "assets" / "default-avatar.jpg").write_bytes(b"jpg")
+    app = FastAPI()
+    app.mount("/", server.game_files(tmp_path), name="web")
+    client = TestClient(app)
+
+    page = client.get("/debug.html?play=1")
+    assert page.status_code == 200 and page.headers["cache-control"] == "no-cache"
+    assert client.get("/").headers["cache-control"] == "no-cache"
+    again = client.get("/debug.html?play=1", headers={"If-None-Match": page.headers["etag"]})
+    assert again.status_code == 304 and again.headers["cache-control"] == "no-cache"
+    assert "immutable" in client.get("/assets/debug-AbCdEfGh.js").headers["cache-control"]
+    assert "cache-control" not in client.get("/assets/default-avatar.jpg").headers  # 没带哈希的图照旧

@@ -6,9 +6,11 @@
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 from dataclasses import asdict
+from pathlib import Path
 
 import diagnose
 import net
@@ -21,13 +23,34 @@ READY_TIMEOUT = 120  # 正常启动最多等这么久(秒)
 MIGRATE_TIMEOUT = 1800  # 后端在升级存档时最多等半小时(和以前的 start.bat 一样)
 
 
+def _backup_files(data: Path) -> list[Path]:
+    """这个文件夹存档的备份,找法和后端 app/api/meta.py 的 _last_backup 一样(data/backups 里两种 + 手动拷的 .bak*)"""
+    db = "animabackend.db"
+    found = [*(data / "backups").glob(f"{db}.pre-migrate-*"), *(data / "backups").glob(f"{db}.manual-*"),
+             *data.glob(f"{db}.bak*")]
+    return [p for p in found if p.is_file()]
+
+
+def _own_database_url(backend: Path) -> bool:
+    """这个文件夹的后端自己指了库(环境变量或 AnimaBackend/.env 里的 DATABASE_URL):存档不在 data/ 里,没法拿备份比"""
+    if any(k.upper() == "DATABASE_URL" for k in os.environ):
+        return True
+    try:
+        lines = (backend / ".env").read_text("utf-8", errors="replace").splitlines()
+    except OSError:
+        return False
+    keys = (line.split("=", 1)[0].strip().removeprefix("export ").strip().upper() for line in lines if "=" in line)
+    return "DATABASE_URL" in keys
+
+
 class Controller:
     def __init__(self, layout: Layout, *, version: str = "", spawn=procs.Proc, answers=net.answers,
                  port_free=net.port_free, pick_port=net.pick_port, lan_ip=net.lan_ip, tailscale_ip=net.tailscale_ip,
-                 sleep=time.sleep, clock=time.monotonic):
+                 sleep=time.sleep, clock=time.monotonic, get_json=net.get_json):
         self.layout, self.version = layout, version
         self._spawn, self._answers, self._port_free, self._pick_port = spawn, answers, port_free, pick_port
         self._lan_ip, self._tailscale_ip, self._sleep, self._clock = lan_ip, tailscale_ip, sleep, clock
+        self._get_json = get_json
         self.settings = settings_mod.load(layout.settings_file)
         self.phase, self.message = "idle", ""
         self.plan: services.Plan | None = None
@@ -68,6 +91,10 @@ class Controller:
         else:
             port = s.port
             if self._answers(f"http://127.0.0.1:{port}/api/health"):
+                if not self._same_saves(port):
+                    self._set(gen, "failed", f"端口 {port} 上开着的后端用的不是这个文件夹的存档（可能是别的分身或副本库开的）。"
+                                             "关掉它（看看别的 start.bat / play.bat 黑窗口），再点「重试」。")
+                    return
                 self.reused.add("backend")
             elif not self._port_free(port):
                 self._set(gen, "failed", f"端口 {port} 被别的程序占着。关掉以前开的 start.bat / play.bat 黑窗口，再点「重试」。")
@@ -92,6 +119,28 @@ class Controller:
             if not self._wait_ready(gen, step):
                 return
         self._set(gen, "ready")
+
+    def _same_saves(self, port: int) -> bool:
+        """端口上已经开着的后端用的是不是这个文件夹的存档。分身、别的会话拿 DATABASE_URL 指着库副本开的后端也答应
+        /api/health,不看一眼就拿来用,玩的、改的全写进别的库(副本一删就没了)。
+        后端不报自己在哪个文件夹,只能比它看到的最新一份备份(/api/meta/migrations 的 last_backup):
+        这个文件夹里得有同名、同大小的那份;它一份都没看到、这里却有,也不是同一个。
+        认不出来的(老后端没有这一项、问不到、这个文件夹自己指了库)照以前直接用"""
+        if _own_database_url(self.layout.backend):
+            return True
+        try:
+            seen = self._get_json(f"http://127.0.0.1:{port}/api/meta/migrations")
+        except Exception:  # noqa: BLE001 —— 问不到就当认不出
+            return True
+        if not isinstance(seen, dict) or "last_backup" not in seen:
+            return True
+        last, data = seen["last_backup"], self.layout.data
+        if last is None:
+            return not _backup_files(data)
+        name = last.get("name") if isinstance(last, dict) else None
+        if not isinstance(name, str) or not name:
+            return True
+        return any(p.is_file() and p.stat().st_size == last.get("size") for p in (data / "backups" / name, data / name))
 
     def _run(self, step: services.Step):
         p = self._spawn(step.name, step.cmd, step.cwd, env=step.env,
