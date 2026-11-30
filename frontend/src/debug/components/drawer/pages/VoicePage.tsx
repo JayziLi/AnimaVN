@@ -83,6 +83,8 @@ export function VoicePage(p: {
   const voiceOptions = groupVoices(voice.profiles, voice.connections).flatMap((g) =>
     g.voices.map((v) => ({ id: v.id, name: v.name, group: g.name })),
   );
+  // 试念里调了某条参考的语速:重拉声音列表,游戏里念过的句子作废重念
+  const refreshVoices = () => void voice.refresh();
 
   // 缓存的条数页签上也写
   const [stats, setStats] = useState<CacheStats | null>(null);
@@ -123,6 +125,7 @@ export function VoicePage(p: {
             stage={p.stage}
             background={view.bgs[0] ?? null}
             recentLines={p.recentLines}
+            onSaved={refreshVoices}
           />
         ) : (
           <div className="dw-line">{shownVoice ? '语音关着,打开页头的开关再试' : `${name}还没有音色,在右边「音色」里选一个`}</div>
@@ -130,7 +133,7 @@ export function VoicePage(p: {
       ) : (
         <Section title="快速预览" tip="voice_preview" collapsible storageKey="preview.voice">
           {shownVoice && config.enabled ? (
-            <VoicePreview key={shownVoice.id} main={shownVoice} />
+            <VoicePreview key={shownVoice.id} main={shownVoice} onSaved={refreshVoices} />
           ) : (
             <div className="dw-line">
               {shownVoice ? '语音关着,打开左栏这一行的开关再试' : `${name}还没有音色,在下面「音色」里选一个`}

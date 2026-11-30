@@ -16,6 +16,7 @@ from app.migrations.core import (
     emotion_records,
     legacy,
     sprite_packs,
+    voice_emotion_speed,
     voice_files,
 )
 
@@ -51,5 +52,6 @@ STEPS: list[Step] = [
     drop_card_sprites.STEP,
     binding_parts.STEP,
     voice_files.STEP,
+    voice_emotion_speed.STEP,
     *PRIVATE_STEPS,
 ]

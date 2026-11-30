@@ -684,6 +684,8 @@ class VoiceEmotionIn(BaseModel):
     aux_refs: list[str] = []
     # IndexTTS 的 8 维情绪向量;顺序和范围见 app/tts/emotion_presets.py
     emo_vector: list[float] | None = None
+    # 这条参考自己的语速;空 = 跟整个声音
+    speed: float | None = Field(default=None, ge=0.5, le=2.0)
 
 
 class VoiceEmotionUpdate(BaseModel):
@@ -694,6 +696,8 @@ class VoiceEmotionUpdate(BaseModel):
     aux_refs: list[str] | None = None
     # 传 null 是清空向量;不传是不动(靠 exclude_unset 区分)
     emo_vector: list[float] | None = None
+    # 这条参考自己的语速;传 null = 改回跟整个声音,不传是不动
+    speed: float | None = Field(default=None, ge=0.5, le=2.0)
 
 
 class VoiceEmotionOut(BaseModel):
@@ -705,6 +709,8 @@ class VoiceEmotionOut(BaseModel):
     prompt_text: str
     aux_refs: list[str]
     emo_vector: list[float] | None
+    # 这条参考自己的语速;null = 跟整个声音
+    speed: float | None = None
     sort: int
 
 

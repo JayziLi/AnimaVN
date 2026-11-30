@@ -1748,6 +1748,8 @@ export interface VoiceEmotion {
   aux_refs: string[];
   /** IndexTTS 的 8 维情绪向量(顺序见 plugins/voice.ts 的 EMO_DIMS);null = 不用向量 */
   emo_vector: number[] | null;
+  /** 这条参考自己的语速;null = 跟整个声音(后端旧版没有这一项) */
+  speed?: number | null;
   sort: number;
 }
 
@@ -1823,7 +1825,7 @@ export type VoiceProfilePatch = Partial<
 >;
 
 export type VoiceEmotionPatch = Partial<
-  Pick<VoiceEmotion, 'label' | 'aliases' | 'ref_path' | 'prompt_text' | 'aux_refs' | 'emo_vector'>
+  Pick<VoiceEmotion, 'label' | 'aliases' | 'ref_path' | 'prompt_text' | 'aux_refs' | 'emo_vector' | 'speed'>
 >;
 
 /** 一张卡用哪些声音(id):主声音念角色自己的台词,其他的按说话人名字对上才念 */

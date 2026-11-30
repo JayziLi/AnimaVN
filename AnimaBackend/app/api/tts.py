@@ -387,6 +387,11 @@ def nearest_emotion(wanted: str, emotions: list[VoiceEmotion]) -> EmotionPick | 
     return nearest_with(matcher.match_singles, wanted, emotions)
 
 
+def _speed_of(profile: VoiceProfile, row: VoiceEmotion | None) -> float:
+    """这句的语速:这条参考自己设了用它的,没设跟整个声音"""
+    return row.speed if row is not None and row.speed else profile.speed
+
+
 def _gsv_spec(profile: VoiceProfile, row: VoiceEmotion | None) -> tuple[VoiceSpec, str, str]:
     """GSV 的情绪就是参考音频:这一行必须有参考和原文。
     路径空、有指纹的声音(导进来的)写 blob:<指纹>,发给语音服务前由 delivery 换成实际路径。
@@ -421,7 +426,7 @@ def _gsv_spec(profile: VoiceProfile, row: VoiceEmotion | None) -> tuple[VoiceSpe
         ref_path=ref,
         prompt_text=row.prompt_text,
         text_lang=profile.text_lang or "zh",
-        speed=profile.speed,
+        speed=_speed_of(profile, row),
         params=dict(profile.params or {}),
         aux_ref_paths=aux,
     )
@@ -439,7 +444,7 @@ def _indextts_spec(profile: VoiceProfile, row: VoiceEmotion | None) -> tuple[Voi
         ref_path=delivery.path_or_blob(row.ref_path, row.ref_sha) if row else "",
         prompt_text="",
         text_lang=profile.text_lang or "zh",
-        speed=profile.speed,
+        speed=_speed_of(profile, row),
         spk_ref_path=speaker,
         emo_vector=tuple(row.emo_vector) if row and row.emo_vector else None,
         params=dict(profile.params or {}),
@@ -527,7 +532,9 @@ def _voice_for(
         params = tuning.params.model_dump(exclude_none=True)
         if tuning.seed is not None:
             params["seed"] = tuning.seed
-        spec = dataclasses.replace(spec, speed=tuning.speed, text_lang=tuning.text_lang, params=params)
+        # 试音台换的是整个声音的语速;这条参考自己设了语速的照它的
+        speed = pick.row.speed if pick.row is not None and pick.row.speed else tuning.speed
+        spec = dataclasses.replace(spec, speed=speed, text_lang=tuning.text_lang, params=params)
     if conn.api_type == "minimax":
         # 认得的表情换成 MiniMax 的情绪词;平静、不认得的不带,让它按文字自己念
         word = emotion_for(emotion)

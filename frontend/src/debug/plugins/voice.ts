@@ -370,7 +370,7 @@ export function voiceSignature(p: VoiceProfile, connections: readonly TtsConnect
   const c = connections.find((x) => x.id === p.connection_id);
   return JSON.stringify([
     [p.connection_id, p.gpt_weights, p.sovits_weights, p.ref_path, p.text_lang, p.speed, p.params],
-    p.emotions.map((e) => [e.label, e.aliases, e.ref_path, e.prompt_text, e.aux_refs, e.emo_vector]),
+    p.emotions.map((e) => [e.label, e.aliases, e.ref_path, e.prompt_text, e.aux_refs, e.emo_vector, e.speed ?? null]),
     c ? [c.base_url, c.api_type, c.sample_steps, c.emo_alpha] : null,
   ]);
 }

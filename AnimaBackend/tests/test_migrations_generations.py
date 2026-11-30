@@ -61,6 +61,8 @@ def test_the_local_database_needs_no_upgrade(tmp_path: Path):
         "core.2026_10_binding_parts",
         # 声音包(第 4 步):给声音补指纹列
         "core.2026_10_voice_files",
+        # 每条参考自己的语速(11-18)
+        "core.2026_11_voice_emotion_speed",
         "private.2026_10_sfx_blob_sha",
         "private.2026_10_split_states",
         "private.2026_10_imagegen_generated",

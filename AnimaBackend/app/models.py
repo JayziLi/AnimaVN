@@ -404,6 +404,9 @@ class VoiceEmotion(Base):
     aux_refs: Mapped[list] = mapped_column(JSON, default=list)
     # IndexTTS 的 8 维情绪向量 [高兴, 愤怒, 悲伤, 害怕, 厌恶, 忧郁, 惊讶, 平静];空 = 不用向量
     emo_vector: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
+    # 这条参考自己的语速(0.5–2.0);空 = 跟整个声音的语速。GSV 念的快慢跟着参考走,
+    # 有的参考本来就说得慢,单独调这一条(11-18 用户:「方便根据参考音频调节」)
+    speed: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     # 参考音频在文件仓库里的指纹(第 4 步);aux_shas 和 aux_refs 一一对应(没进过仓库的那条是 null)
     ref_sha: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
     aux_shas: Mapped[list] = mapped_column(JSON, default=list)

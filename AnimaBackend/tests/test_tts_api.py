@@ -454,6 +454,31 @@ def test_tuning_replaces_saved_settings_for_one_request(client: TestClient, gsv)
     assert r.status_code == 422
 
 
+def test_each_reference_can_have_its_own_speed(client: TestClient, gsv):
+    _, voice = setup_voice(client)
+    client.put(f"/api/voices/{voice['id']}", json={"speed": 1.1})
+    happy = next(e for e in client.get("/api/voices").json()[0]["emotions"] if e["label"] == "开心")
+    assert happy["speed"] is None
+    r = client.put(f"/api/voices/{voice['id']}/emotions/{happy['id']}", json={"speed": 1.3})
+    assert r.status_code == 200 and r.json()["speed"] == 1.3
+    # 这条参考念 1.3,别的参考跟整个声音的 1.1
+    assert speak(client, voice["id"], text="一", emotion="开心").status_code == 200
+    assert gsv.calls[-1][1]["speed_factor"] == 1.3
+    assert speak(client, voice["id"], text="一", emotion="平静").status_code == 200
+    assert gsv.calls[-1][1]["speed_factor"] == 1.1
+    # 试音台换的是整个声音的语速,自己设了的那条照它的
+    tuning = {"speed": 0.9, "text_lang": "zh", "params": {}}
+    client.post("/api/tts/speak", json={"profile_id": voice["id"], "text": "二", "emotion": "开心", "tuning": tuning})
+    assert gsv.calls[-1][1]["speed_factor"] == 1.3
+    # 改别的字段不动语速;传 null 改回跟声音;超出范围不收
+    client.put(f"/api/voices/{voice['id']}/emotions/{happy['id']}", json={"aliases": ["Happy", "高兴"]})
+    assert client.get("/api/voices").json()[0]["emotions"][1]["speed"] == 1.3
+    assert client.put(f"/api/voices/{voice['id']}/emotions/{happy['id']}", json={"speed": None}).json()["speed"] is None
+    assert speak(client, voice["id"], text="三", emotion="开心").status_code == 200
+    assert gsv.calls[-1][1]["speed_factor"] == 1.1
+    assert client.put(f"/api/voices/{voice['id']}/emotions/{happy['id']}", json={"speed": 3}).status_code == 422
+
+
 def test_indextts_voice_can_override_emotion_strength(client: TestClient, index_tts):
     conn, voice = setup_index_voice(client)
     client.put(f"/api/voices/{voice['id']}", json={"params": {"emo_alpha": 0.5}})

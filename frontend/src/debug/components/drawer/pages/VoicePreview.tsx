@@ -17,6 +17,7 @@ import { Stage } from '../../../vn/ui/Stage';
 import { voicePlayer } from '../../../vn/voice';
 import { Icon } from '../../../studio/icons';
 import { errText } from '../../pluginRunner';
+import { SettingRow } from '../../settings/SettingRow';
 import { Tip } from '../Tip';
 import { peaks } from '../previewModel';
 import { spriteForRow, usePackLayout } from './stageData';
@@ -43,12 +44,46 @@ function Wave({ bars, played }: { bars: readonly number[]; played: number }) {
   );
 }
 
-/** 念一句的状态和动作(两种画法共用) */
-function useVoiceTry(main: VoiceProfile) {
+/** 每条参考自己的语速能调多少(和后端一样 0.5–2.0) */
+const ROW_SPEED = { min: 0.5, max: 2, step: 0.05 } as const;
+
+/** 念一句的状态和动作(两种画法共用)。onSaved:这条参考的语速存好了(重拉声音列表,游戏里念过的句子作废) */
+function useVoiceTry(main: VoiceProfile, onSaved?: () => void) {
   const [text, setText] = useState(() => sampleIn(DEFAULT_VOICE_SAMPLE, sampleLangOf(main.text_lang)));
   const [rowId, setRowId] = useState(main.emotions[0]?.id ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 每条参考自己的语速(null = 跟整个声音);拖滑条先改这里,停手 0.4 秒存库,念之前先存完
+  const [speeds, setSpeeds] = useState<Record<string, number | null>>(() =>
+    Object.fromEntries(main.emotions.map((e) => [e.id, e.speed ?? null])),
+  );
+  const saveTimer = useRef<number | undefined>(undefined);
+  const unsaved = useRef<{ id: string; speed: number | null } | null>(null);
+  const saving = useRef<Promise<void> | null>(null);
+  const savedCb = useRef(onSaved);
+  savedCb.current = onSaved;
+  const flushSpeed = async () => {
+    window.clearTimeout(saveTimer.current);
+    const a = unsaved.current;
+    unsaved.current = null;
+    if (a) {
+      saving.current = debugApi
+        .updateVoiceEmotion(main.id, a.id, { speed: a.speed })
+        .then(() => savedCb.current?.())
+        .catch((e: unknown) => setError(`语速没存上:${errText(e)}`));
+    }
+    await saving.current;
+  };
+  const setRowSpeed = (id: string, speed: number | null) => {
+    setSpeeds((s) => ({ ...s, [id]: speed }));
+    unsaved.current = { id, speed };
+    window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => void flushSpeed(), 400);
+  };
+  // 离开这一页时还没存的也存上
+  const flushRef = useRef(flushSpeed);
+  flushRef.current = flushSpeed;
+  useEffect(() => () => void flushRef.current(), []);
   const [take, setTake] = useState<Take | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -99,6 +134,8 @@ function useVoiceTry(main: VoiceProfile) {
     setBusy(true);
     setError(null);
     try {
+      // 刚拖过语速:先存上,这次就按新的念
+      await flushSpeed();
       const r = await debugApi.speak({
         profile_id: main.id,
         emotion: row?.label ?? null,
@@ -139,10 +176,34 @@ function useVoiceTry(main: VoiceProfile) {
     void play(take).catch((e: unknown) => setError(`放不了:${errText(e)}`));
   };
 
-  return { text, setText, rowId, setRowId, busy, error, take, elapsed, playing, speak, toggle };
+  return { text, setText, rowId, setRowId, busy, error, take, elapsed, playing, speak, toggle, speeds, setRowSpeed };
 }
 
 type Tried = ReturnType<typeof useVoiceTry>;
+
+/**
+ * 这条参考音频自己的语速(11-18 用户:「把这个声音速度放到声音的插件里 方便根据参考音频调节」):
+ * GSV 念的快慢跟着参考走,参考说得慢,念出来也慢。拖完点「念一下」听;恢复默认 = 跟整个声音
+ */
+function RowSpeed({ v, main }: { v: Tried; main: VoiceProfile }) {
+  const row = main.emotions.find((e) => e.id === v.rowId) ?? main.emotions[0];
+  if (!row) return null;
+  const own = v.speeds[row.id] ?? null;
+  return (
+    <div className="dw-row-speed">
+      <SettingRow
+        label={`语速 · ${row.label}`}
+        tip="这条参考音频自己的语速。参考说得慢,念出来也慢:往右调快,调完点「念一下」听。恢复默认 = 跟整个声音的语速"
+        control={{ kind: 'slider', ...ROW_SPEED, format: (x) => `${x.toFixed(2)}×` }}
+        value={own ?? main.speed}
+        default={main.speed}
+        onChange={(x) => v.setRowSpeed(row.id, Math.round(x * 100) / 100)}
+        onReset={() => v.setRowSpeed(row.id, null)}
+      />
+      {row.prompt_text && <div className="dw-ref-text">参考原文:{row.prompt_text}</div>}
+    </div>
+  );
+}
 
 /** 播放键 + 波形 + 用的哪段参考音频 + 播到哪了 */
 function TakeBar({ v, className = 'dw-result dw-take' }: { v: Tried; className?: string }) {
@@ -164,8 +225,8 @@ function TakeBar({ v, className = 'dw-result dw-take' }: { v: Tried; className?:
   );
 }
 
-export function VoicePreview({ main }: { main: VoiceProfile }) {
-  const v = useVoiceTry(main);
+export function VoicePreview({ main, onSaved }: { main: VoiceProfile; onSaved?: () => void }) {
+  const v = useVoiceTry(main, onSaved);
   return (
     <div className="dw-preview">
       <div className="dw-try">
@@ -191,6 +252,7 @@ export function VoicePreview({ main }: { main: VoiceProfile }) {
           {v.busy ? '合成中…' : '念一下'}
         </button>
       </div>
+      <RowSpeed v={v} main={main} />
       {v.error && <div className="dw-bad">{v.error}</div>}
       <TakeBar v={v} />
     </div>
@@ -205,6 +267,7 @@ export function VoiceStagePreview({
   stage,
   background,
   recentLines,
+  onSaved,
 }: {
   main: VoiceProfile;
   card: { id: string; name: string };
@@ -215,8 +278,10 @@ export function VoiceStagePreview({
   background: SceneAsset | null;
   /** 最近几句台词(只有看的是当前卡才有):点一句填进输入框 */
   recentLines: readonly string[];
+  /** 这条参考的语速存好了 */
+  onSaved?: () => void;
 }) {
-  const v = useVoiceTry(main);
+  const v = useVoiceTry(main, onSaved);
   const faces = useMemo(() => facesByCanvas(sprites), [sprites]);
   const layout = usePackLayout(packId);
   const row = main.emotions.find((e) => e.id === v.rowId) ?? main.emotions[0] ?? null;
@@ -291,6 +356,7 @@ export function VoiceStagePreview({
           </button>
           <Tip k="preview_voice" />
         </div>
+        <RowSpeed v={v} main={main} />
         {v.error && <div className="dw-bad">{v.error}</div>}
         {/* 试音条:还没念过时也摆着(设计稿 .pl-take.empty),念过换成波形 + 参考音频 */}
         {v.take ? (

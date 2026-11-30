@@ -179,6 +179,7 @@ def _emotion_out(e: VoiceEmotion) -> VoiceEmotionOut:
         prompt_text=e.prompt_text,
         aux_refs=_aux_view(e),
         emo_vector=list(e.emo_vector) if e.emo_vector else None,
+        speed=e.speed,
         sort=e.sort,
     )
 
@@ -547,6 +548,7 @@ def create_emotion(profile_id: str, req: VoiceEmotionIn, db: Session = Depends(g
         prompt_text=prompt_text,
         aux_refs=clean_aux_refs(req.aux_refs, ref_path),
         emo_vector=clean_vector(req.emo_vector),
+        speed=req.speed,
         sort=(last + 1) if last is not None else 0,
     )
     db.add(emotion)
@@ -580,6 +582,8 @@ def update_emotion(
         set_emotion_aux(emotion, [p for p in emotion.aux_refs if p != emotion.ref_path])
     if "emo_vector" in u:
         emotion.emo_vector = clean_vector(u["emo_vector"])
+    if "speed" in u:
+        emotion.speed = u["speed"]
     db.commit()
     db.refresh(emotion)
     return _emotion_out(emotion)

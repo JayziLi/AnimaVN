@@ -1097,3 +1097,21 @@
   font-size: 12px;
   line-height: 1.7;
 }
+
+/* 这条参考自己的语速(VoicePreview 的 RowSpeed):滑条一行 + 下面一行参考原文 */
+.dw-row-speed {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.dw-row-speed .set-row {
+  padding: 4px 0;
+}
+.dw-ref-text {
+  font-size: 12px;
+  opacity: 0.7;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
