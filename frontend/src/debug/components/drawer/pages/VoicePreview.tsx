@@ -57,13 +57,13 @@ function useVoiceTry(main: VoiceProfile, onSaved?: () => void) {
   const [speeds, setSpeeds] = useState<Record<string, number | null>>(() =>
     Object.fromEntries(main.emotions.map((e) => [e.id, e.speed ?? null])),
   );
-  const saveTimer = useRef<number | undefined>(undefined);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const unsaved = useRef<{ id: string; speed: number | null } | null>(null);
   const saving = useRef<Promise<void> | null>(null);
   const savedCb = useRef(onSaved);
   savedCb.current = onSaved;
   const flushSpeed = async () => {
-    window.clearTimeout(saveTimer.current);
+    clearTimeout(saveTimer.current);
     const a = unsaved.current;
     unsaved.current = null;
     if (a) {
@@ -77,8 +77,8 @@ function useVoiceTry(main: VoiceProfile, onSaved?: () => void) {
   const setRowSpeed = (id: string, speed: number | null) => {
     setSpeeds((s) => ({ ...s, [id]: speed }));
     unsaved.current = { id, speed };
-    window.clearTimeout(saveTimer.current);
-    saveTimer.current = window.setTimeout(() => void flushSpeed(), 400);
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => void flushSpeed(), 400);
   };
   // 离开这一页时还没存的也存上
   const flushRef = useRef(flushSpeed);
@@ -134,8 +134,8 @@ function useVoiceTry(main: VoiceProfile, onSaved?: () => void) {
     setBusy(true);
     setError(null);
     try {
-      // 刚拖过语速:先存上,这次就按新的念
-      await flushSpeed();
+      // 刚拖过语速:先存上,这次就按新的念(没拖过就直接念,不多等一拍)
+      if (unsaved.current || saving.current) await flushSpeed();
       const r = await debugApi.speak({
         profile_id: main.id,
         emotion: row?.label ?? null,
