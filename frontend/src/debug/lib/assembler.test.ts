@@ -165,6 +165,147 @@ describe('角色备注和作者注释位', () => {
     expect(injected).toHaveLength(1);
     expect(injected[0].content).toBe('注释下\n备注\n深度条目');
   });
+
+  it('角色备注里的 {{char}} {{user}} 换成名字再发,和酒馆一样', () => {
+    const c = card([], { extensions: { depth_prompt: { prompt: '{{char}}怕猫,{{user}}知道', depth: 1 } } });
+    expect(from(run(c, talk('你好')), 'depthPrompt')).toEqual(['艾琳怕猫,旅人知道']);
+  });
+
+  it('角色备注的宏只求一次:{{incvar}} 只加一;求完什么都不剩就不插', () => {
+    const go = (prompt: string) => {
+      const preset = buildPresetSkeleton('测试');
+      return assemble({
+        card: card([], { extensions: { depth_prompt: { prompt, depth: 0 } } }),
+        preset,
+        order: preset.orderGroups[0].order,
+        history: talk('你好'),
+        userName: '旅人',
+        personaDescription: '',
+        allowCardOverrides: true,
+        tokenBudget: null,
+        variables: { local: { n: 4 }, global: {} },
+      });
+    };
+    const counted = go('这是第 {{incvar::n}} 轮');
+    expect(from(counted, 'depthPrompt')).toEqual(['这是第 5 轮']);
+    expect(counted.variables?.local.n).toBe(5);
+
+    const silent = go('{{setvar::mood::开心}}');
+    expect(from(silent, 'depthPrompt')).toEqual([]);
+    expect(silent.variables?.local.mood).toBe('开心');
+  });
+});
+
+describe('预设里给占位块设的身份和深度', () => {
+  /** 骨架预设 + 改几个占位块上的字段。卡带一条常驻世界书(默认位置 = 世界书(后)) */
+  const go = (
+    edit: (preset: ReturnType<typeof buildPresetSkeleton>) => void,
+    over: Partial<Parameters<typeof assemble>[0]> = {},
+  ) => {
+    const preset = buildPresetSkeleton('测试');
+    edit(preset);
+    return assemble({
+      card: card([{ constant: true, content: '王都由骑士团守卫' }]),
+      preset,
+      order: preset.orderGroups[0].order,
+      history: talk('甲', '乙', '丙'),
+      userName: '旅人',
+      personaDescription: '旅人是剑士',
+      allowCardOverrides: true,
+      tokenBudget: null,
+      ...over,
+    });
+  };
+  const block = (preset: ReturnType<typeof buildPresetSkeleton>, id: string) => {
+    const p = preset.prompts.find((x) => x.identifier === id);
+    if (!p) throw new Error(`骨架里没有 ${id}`);
+    return p;
+  };
+  const roles = (r: ReturnType<typeof assemble>) => r.messages.map((m) => `${m.role}:${m.sourceIdentifier}`);
+
+  it('世界书(后)设成 assistant 就以 assistant 发;合并 system 时不被并进前后的 system', () => {
+    const r = go((p) => {
+      block(p, 'worldInfoAfter').role = 'assistant';
+      p.squashSystemMessages = true;
+    });
+    expect(roles(r).slice(0, 3)).toEqual([
+      'system:charDescription',
+      'assistant:worldInfoAfter',
+      'system:personaDescription',
+    ]);
+    expect(from(r, 'worldInfoAfter')).toEqual(['王都由骑士团守卫']);
+  });
+
+  it('角色描述、玩家设定也照预设里写的身份发', () => {
+    const r = go((p) => {
+      block(p, 'charDescription').role = 'user';
+      block(p, 'personaDescription').role = 'assistant';
+    });
+    expect(roles(r).filter((x) => /charDescription|personaDescription/.test(x))).toEqual([
+      'user:charDescription',
+      'assistant:personaDescription',
+    ]);
+  });
+
+  it('占位块设了「聊天中 @ 深度」就插进聊天记录,原来的位置不再有它', () => {
+    const r = go((p) => {
+      Object.assign(block(p, 'worldInfoAfter'), { injectionPosition: 1, injectionDepth: 0, role: 'assistant' });
+      // 没有「前」的世界书:插进聊天记录也是空的,记成跳过
+      Object.assign(block(p, 'worldInfoBefore'), { injectionPosition: 1, injectionDepth: 0 });
+    });
+    expect(roles(r)).toEqual([
+      'system:charDescription',
+      'system:personaDescription',
+      'system:newMainChat',
+      'user:chatHistory',
+      'assistant:chatHistory',
+      'user:chatHistory',
+      'assistant:worldInfoAfter',
+    ]);
+    expect(r.messages.at(-1)?.content).toBe('王都由骑士团守卫');
+    // 账照旧记在世界书头上
+    expect(r.messages.at(-1)?.part).toBe('worldInfo');
+    expect(r.skipped.find((s) => s.identifier === 'worldInfoBefore')?.reason).toBe('块内容为空');
+  });
+
+  it('和同深度、同 order、同身份的预设绝对深度块合成一条,先后照编排,原样用换行接', () => {
+    const r = go((p) => {
+      Object.assign(block(p, 'worldInfoAfter'), { injectionPosition: 1, injectionDepth: 0, role: 'assistant' });
+      p.prompts.push({
+        identifier: '尾巴',
+        name: '尾巴',
+        role: 'assistant',
+        content: '\n(以上是设定)\n',
+        marker: false,
+        systemPrompt: false,
+        injectionPosition: 1,
+        injectionDepth: 0,
+        injectionOrder: 100,
+        injectionTrigger: [],
+        forbidOverrides: false,
+      });
+      p.orderGroups[0].order.push({ identifier: '尾巴', enabled: true });
+    });
+    const last = r.messages.at(-1);
+    expect(last?.role).toBe('assistant');
+    expect(last?.sourceIdentifier).toBe('worldInfoAfter,尾巴');
+    // 酒馆把预设块和占位块的原文用换行接起来,整体再去首尾空白 —— 中间那个空行留着
+    expect(last?.content).toBe('王都由骑士团守卫\n\n(以上是设定)');
+  });
+
+  it('绝对深度的主提示词被卡顶替了,也照编排的先后和别的预设块接,账记在预设头上', () => {
+    const r = go(
+      (p) => {
+        Object.assign(block(p, 'main'), { content: '预设原文', injectionPosition: 1, injectionDepth: 0 });
+        Object.assign(block(p, 'jailbreak'), { content: '收尾', injectionPosition: 1, injectionDepth: 0 });
+      },
+      { card: { ...EMPTY_CARD, name: '艾琳', system_prompt: '卡的主提示词' } },
+    );
+    const last = r.messages.at(-1);
+    expect(last?.sourceIdentifier).toBe('main,jailbreak');
+    expect(last?.content).toBe('卡的主提示词\n收尾');
+    expect(last?.part).toBe('preset');
+  });
 });
 
 describe('预设的绝对深度块', () => {

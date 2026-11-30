@@ -63,7 +63,7 @@
 | 字段 | 控件 | marker 块 | 备注 |
 |---|---|---|---|
 | `name` | 文本框 | **可改** | 只影响左栏显示，不进请求 |
-| `role` | 三按钮分段 | 隐藏 | marker 的 role 由组装器硬定（一律 system） |
+| `role` | 三按钮分段 | 隐藏 | 占位块照预设里写的 role / 绝对深度发（2026-11-18 起，和酒馆一样）；编辑弹窗仍然隐藏 role，导入的值原样保留 |
 | `content` | textarea | 隐藏 | marker 块改为一句说明文字，见下 |
 | `forbidOverrides` | 复选框 | 隐藏 | **仅 `main` / `jailbreak` 显示**，其余块隐藏 |
 | `identifier` | 只读，页脚 mono 小字 | 只读 | 它是块库↔编排的主键，且 marker 靠它决定填什么，绝不可改 |

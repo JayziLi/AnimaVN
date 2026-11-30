@@ -257,14 +257,43 @@ interface DepthInjection extends WorldInfoDepthBlock {
   part: PromptPart;
   identifier: string;
   name: string;
+  /**
+   * 是不是预设编排里的块:文本块、被卡顶替的文本块、设了绝对深度的占位块。
+   * 酒馆把这些放在一起、原样用换行接,世界书 / 角色备注这类扩展注入逐条去空白、接在后面。
+   * 不能拿 part 判断:占位块和卡顶替进来的字,账记在卡 / 世界书头上,可它们照样是编排里的块
+   */
+  fromPreset?: boolean;
+  /** 编排里的占位块(世界书前 / 后、角色描述……)。来源标 marker,和它原地发的时候一样 */
+  marker?: boolean;
 }
+
+/**
+ * 预设里能改身份和位置的占位块,各自的账记在哪。名单照酒馆 PromptManager 的
+ * forceEditPrompts:这六个在酒馆里能改成 user / assistant、能设「聊天中 @ 深度」,
+ * 示例对话和聊天记录不在里面(酒馆也不认它俩的这些设置)
+ */
+const EDITABLE_MARKERS = new Map<string, PromptPart>([
+  ['charDescription', 'card'],
+  ['charPersonality', 'card'],
+  ['scenario', 'card'],
+  ['personaDescription', 'persona'],
+  ['worldInfoBefore', 'worldInfo'],
+  ['worldInfoAfter', 'worldInfo'],
+]);
+/** 设了绝对深度的占位块:不在编排的位置发,和预设的绝对深度块一起插进聊天记录 */
+export const isDepthMarker = (prompt: PresetPrompt) =>
+  prompt.marker && prompt.injectionPosition === 1 && EDITABLE_MARKERS.has(prompt.identifier);
 
 /**
  * 世界书和卡带来的注入:作者注释位的世界书、角色备注(卡的 depth_prompt)、
  * 指定深度的世界书。同一深度同一身份的会合成一条,先后顺序照酒馆
  * (按注入器的键名排序:2_floating_prompt < DEPTH_PROMPT < customDepthWI)。
+ *
+ * depthNote 是组装开头已经求好宏的角色备注。发出去的用这份,不用卡里的原文 ——
+ * 酒馆发的也是换好 {{user}} / {{char}} 的。也不在这里再求一遍:{{incvar}} 这类宏
+ * 会多加一,世界书扫描到的字和发出去的字也会对不上。
  */
-function extensionInjections(card: TavernCard, wi: WorldInfoResult): DepthInjection[] {
+function extensionInjections(card: TavernCard, wi: WorldInfoResult, depthNote: string): DepthInjection[] {
   const blocks: DepthInjection[] = [];
   const tag = (b: WorldInfoDepthBlock, identifier: string, name: string): DepthInjection => ({
     ...b,
@@ -285,13 +314,15 @@ function extensionInjections(card: TavernCard, wi: WorldInfoResult): DepthInject
   const note = card.extensions.depth_prompt;
   if (typeof note === 'object' && note !== null) {
     const { prompt, depth, role } = note as { prompt?: unknown; depth?: unknown; role?: unknown };
-    if (typeof prompt === 'string' && prompt.trim()) {
+    // 求完宏什么都不剩(只写了 {{setvar}} 之类)就不插,酒馆也是空的不发。
+    // 卡里的 prompt 不是字符串照旧不插 —— 宏那边会把它 String() 成字,不能当备注发出去
+    if (typeof prompt === 'string' && depthNote.trim()) {
       blocks.push(
         tag(
           {
             depth: typeof depth === 'number' && Number.isFinite(depth) ? depth : 4,
             role: (typeof role === 'string' && ROLE_BY_NAME[role]) || WI_ROLE.system,
-            content: prompt,
+            content: depthNote,
           },
           'depthPrompt',
           '角色备注',
@@ -312,9 +343,9 @@ const DEPTH_ROLES: { role: PromptRole; value: number }[] = [
  * 把绝对深度的块插进聊天记录。深度 0 = 最后一条消息之后,1 = 它之前,依此类推;
  * 聊天记录不够长就垫在最前面。照酒馆 populationInjectionPrompts 的做法:
  * 在倒序的列表上从浅到深插;同一深度先按 order 分组(数大的在前),
- * 组内 system、user、assistant 各合成一条,预设块在前、扩展注入在后。
+ * 组内 system、user、assistant 各合成一条,编排里的块(fromPreset)在前、扩展注入在后。
  *
- * 合成一条时 part 只能取一个:有预设块就记预设,否则记世界书。两种混在同一条里
+ * 合成一条时 part 只能取一个:有预设块就记预设,否则记排在最前那块的。几种混在同一条里
  * 的情况很少,分账差那几十 token 不补。
  */
 function injectAtDepth(
@@ -340,11 +371,11 @@ function injectAtDepth(
       for (const { role, value } of DEPTH_ROLES) {
         const group = atDepth.filter((b) => b.order === order && b.role === value);
         if (group.length === 0) continue;
-        // 预设块之间原样用换行接(块自己首尾的空行会留下),接完整体去首尾空白;
+        // 编排里的块之间原样用换行接(块自己首尾的空行会留下),接完整体去首尾空白;
         // 扩展注入逐条去空白再接。两部分之间再一个换行
         const content = [
-          group.filter((b) => b.part === 'preset').map((b) => b.content).join('\n'),
-          group.filter((b) => b.part !== 'preset').map((b) => b.content.trim()).join('\n'),
+          group.filter((b) => b.fromPreset).map((b) => b.content).join('\n'),
+          group.filter((b) => !b.fromPreset).map((b) => b.content.trim()).join('\n'),
         ]
           .filter(Boolean)
           .map((x) => x.trim())
@@ -357,8 +388,8 @@ function injectAtDepth(
           sourceIdentifier: group.map((b) => b.identifier).join(','),
           sourceName:
             group.length === 1 ? group[0].name : `深度 ${depth} · ${group.map((b) => b.name).join(' + ')}`,
-          sourceKind: group.some((b) => b.part === 'preset') ? 'preset' : 'marker',
-          part: group.some((b) => b.part === 'preset') ? 'preset' : 'worldInfo',
+          sourceKind: group.some((b) => b.fromPreset && !b.marker) ? 'preset' : 'marker',
+          part: group.some((b) => b.part === 'preset') ? 'preset' : group[0].part,
         });
       }
     }
@@ -611,8 +642,32 @@ export function assemble(input: AssembleInput): AssemblyResult {
   //   - 变量宏有先后:前面的块 {{setvar}},后面的块 {{getvar}},必须照编排走一趟
   const resolved = order.map(resolve);
   const texts = new Map<PresetPrompt, { text: string; part: PromptPart } | null>();
+  const depthMarkers = new Set<PresetPrompt>();
   for (const prompt of resolved) {
-    if (!prompt || prompt.marker || texts.has(prompt)) continue;
+    if (!prompt || texts.has(prompt) || depthMarkers.has(prompt)) continue;
+    if (prompt.marker) {
+      // 占位块设了「聊天中 @ 深度」:酒馆把它和预设的绝对深度块收在一起(absolutePrompts),
+      // 按编排的先后、块上的深度 / order / 身份插进聊天记录。字是上面求好的那份
+      if (!isDepthMarker(prompt)) continue;
+      depthMarkers.add(prompt);
+      const text = markerText[prompt.identifier as keyof typeof markerText];
+      if (!text) {
+        skipped.push({ identifier: prompt.identifier, name: prompt.name, reason: '块内容为空' });
+        continue;
+      }
+      depthPrompts.push({
+        depth: prompt.injectionDepth,
+        role: ROLE_BY_NAME[prompt.role] ?? WI_ROLE.system,
+        order: prompt.injectionOrder,
+        content: text,
+        part: EDITABLE_MARKERS.get(prompt.identifier) ?? 'card',
+        identifier: prompt.identifier,
+        name: prompt.name,
+        fromPreset: true,
+        marker: true,
+      });
+      continue;
+    }
     const got = textOf(prompt);
     texts.set(prompt, got);
     if (prompt.injectionPosition !== 1) continue;
@@ -633,6 +688,7 @@ export function assemble(input: AssembleInput): AssemblyResult {
       part: got.part,
       identifier: prompt.identifier,
       name: prompt.name,
+      fromPreset: true,
     });
   }
 
@@ -652,20 +708,22 @@ export function assemble(input: AssembleInput): AssemblyResult {
     }
 
     // ---- marker 展开 ----
+    if (isDepthMarker(prompt)) continue; // 设了绝对深度,上面收进聊天记录了
+    // 身份照预设块上写的:酒馆先按 system 建这几块,再用预设里的 role 覆盖(没写就还是 system)
     switch (prompt.identifier) {
       case 'charDescription':
       case 'charPersonality':
       case 'scenario':
-        emit('system', markerText[prompt.identifier], prompt, 'marker', 'card');
+        emit(prompt.role, markerText[prompt.identifier], prompt, 'marker', 'card');
         break;
 
       case 'personaDescription':
-        emit('system', markerText.personaDescription, prompt, 'marker', 'persona');
+        emit(prompt.role, markerText.personaDescription, prompt, 'marker', 'persona');
         break;
 
       case 'worldInfoBefore':
       case 'worldInfoAfter':
-        emit('system', markerText[prompt.identifier], prompt, 'marker', 'worldInfo');
+        emit(prompt.role, markerText[prompt.identifier], prompt, 'marker', 'worldInfo');
         break;
 
       case 'dialogueExamples': {
@@ -681,7 +739,7 @@ export function assemble(input: AssembleInput): AssemblyResult {
       }
 
       case 'chatHistory': {
-        const injected = [...depthPrompts, ...extensionInjections(card, wi)];
+        const injected = [...depthPrompts, ...extensionInjections(card, wi, depthNote)];
         const turns: AssembledMessage[] = [];
         for (const [i, turn] of history.entries()) {
           const text = noCr(historyTexts[i]);
