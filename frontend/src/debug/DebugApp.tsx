@@ -2911,6 +2911,8 @@ export default function DebugApp() {
             connection: res.connection_name,
             model: res.model,
             totalMs: Math.round(performance.now() - startedAt),
+            reasoning: res.reasoning ?? undefined,
+            reasoningType: res.reasoning_type ?? undefined,
           }),
           streaming: false,
         }));

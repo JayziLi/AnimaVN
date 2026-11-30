@@ -220,3 +220,49 @@ def test_stream_failure_after_partial_text_becomes_error_frame_without_done(
     assert [event for event, _ in events] == ["meta", "delta", "error"]
     assert events[1][1] == {"text": "已经生成的部分"}
     assert events[2][1] == {"message": "流中途断开"}
+
+
+class FixedReplyProvider(LLMProvider):
+    def __init__(self, reply: str) -> None:
+        self.reply = reply
+
+    async def complete(self, messages: list[ChatMessage], model: str) -> str:
+        return self.reply
+
+
+def complete_once(client: TestClient, make_connection, monkeypatch, reply: str) -> dict:
+    connection = make_connection(stream=False)
+    monkeypatch.setattr("app.api.debug.provider_for", lambda _connection: FixedReplyProvider(reply))
+    response = client.post(
+        "/api/debug/complete",
+        json={"connection_id": connection["id"], "messages": [{"role": "user", "content": "开始"}]},
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_关了流式时写在正文里的think思考被分出来_不当台词(client: TestClient, make_connection, monkeypatch):
+    out = complete_once(
+        client, make_connection, monkeypatch, "<think>用户在打招呼，我要回应。</think>\n\n前辈，早。"
+    )
+
+    assert out["raw"] == "前辈，早。"
+    assert out["reasoning"] == "用户在打招呼，我要回应。"
+    assert out["reasoning_type"] == "parsed"
+
+
+def test_关了流式时普通回复照原样返回_没有思考字段(client: TestClient, make_connection, monkeypatch):
+    out = complete_once(client, make_connection, monkeypatch, "\n前辈，早。\n今天也很冷呢。")
+
+    # 开头的空白和流式那边一样去掉,其余一个字不动
+    assert out["raw"] == "前辈，早。\n今天也很冷呢。"
+    assert out["reasoning"] is None
+    assert out["reasoning_type"] is None
+
+
+def test_关了流式时正文后面才出现的think字样不动(client: TestClient, make_connection, monkeypatch):
+    out = complete_once(client, make_connection, monkeypatch, "她在纸上写了 <think> 两个字</think>。")
+
+    assert out["raw"] == "她在纸上写了 <think> 两个字</think>。"
+    assert out["reasoning"] is None
+    assert out["reasoning_type"] is None

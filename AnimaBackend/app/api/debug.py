@@ -31,9 +31,13 @@ class CompleteRequest(BaseModel):
 
 
 class CompleteResponse(BaseModel):
+    # 正文;写在正文开头的 <think>…</think> 已经分到 reasoning 里,和流式那边的 delta 一样
     raw: str
     connection_name: str
     model: str
+    # 分出来的思考,没有就是 None;reasoning_type 和流式 done 帧同名同义(分出过就是 "parsed")
+    reasoning: str | None = None
+    reasoning_type: str | None = None
 
 
 def _resolve(
@@ -75,7 +79,20 @@ async def complete(req: CompleteRequest, db: Session = Depends(get_db)):
     except LLMError as e:
         raise HTTPException(502, e.message) from e
 
-    return CompleteResponse(raw=raw, connection_name=conn.name, model=model)
+    # 把思考写在正文 <think>…</think> 里的模型(转发 R1 的中转、本地 qwen3 等):思考分出来单独给,
+    # 不然整段当台词显示、被念出来、存进存档,下一轮还当正文发回给模型。流式那边逐块分,这里一次分完
+    splitter = ThinkTagSplitter()
+    body, reasoning = splitter.feed(raw)
+    tail_body, tail_reasoning = splitter.flush()
+    body += tail_body
+    reasoning += tail_reasoning
+    return CompleteResponse(
+        raw=body,
+        connection_name=conn.name,
+        model=model,
+        reasoning=reasoning or None,
+        reasoning_type="parsed" if splitter.used else None,
+    )
 
 
 def _sse(event: str, data: dict) -> bytes:

@@ -3,10 +3,11 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import anthropic
+import httpx
 from anthropic import AsyncAnthropic
 
 from app.llm.base import ChatMessage, LLMProvider, StreamChunk
-from app.llm.errors import LLMError, status_message
+from app.llm.errors import LLMError, _upstream_text, status_message
 from app.llm.http_client import make_http_client
 from app.llm.thinking import anthropic_params
 
@@ -22,6 +23,32 @@ DEFAULT_ENDPOINT = "https://api.anthropic.com"
 # 思考吃掉一半多，正文只剩一两段就被切断(2026-09-28 实测中转站)。回复多长由
 # 提示词管，这里只防失控；16000 也是 SDK 非流式请求不报超时警告的上限
 MAX_TOKENS = 16000
+
+# 官方文档里错误类型和状态码一一对应。流已经开始(响应头是 200)以后上游再推 event: error,
+# SDK 拿这次响应的 200 造报错,报出来就成了「200 OK: Overloaded」,看着像成功了;
+# 照这张表换回这个错误本来的状态码
+STREAM_ERROR_STATUS = {
+    "invalid_request_error": 400,
+    "authentication_error": 401,
+    "billing_error": 402,
+    "permission_error": 403,
+    "not_found_error": 404,
+    "request_too_large": 413,
+    "rate_limit_error": 429,
+    "api_error": 500,
+    "timeout_error": 504,
+    "overloaded_error": 529,
+}
+
+
+def _stream_error_message(e: anthropic.APIStatusError) -> str:
+    inner = e.body.get("error") if isinstance(e.body, dict) else None
+    kind = inner.get("type") if isinstance(inner, dict) else None
+    status = STREAM_ERROR_STATUS.get(kind) if isinstance(kind, str) else None
+    if status:
+        return status_message(status, e.body)
+    # 中转站自己起名的类型查不到状态码,就只说流断了 + 上游原话
+    return f"Stream interrupted: {_upstream_text(e.body) or kind or e.message}"
 
 
 def _log_usage(model: str, usage: Any) -> None:
@@ -52,17 +79,27 @@ def _warn_if_truncated(model: str, stop_reason: str | None, limit: int) -> None:
 
 class AnthropicProvider(LLMProvider):
     def __init__(self, api_key: str, base_url: str | None = None, thinking: str | None = None):
-        self._base_url = base_url
+        # 地址栏留空(界面写着「留空使用官方 API」)就是官方地址,自己写死:交给 SDK 一个 None
+        # 它会改读环境变量 ANTHROPIC_BASE_URL(用中转跑 Claude Code 的人常设),key 就悄悄发去那里
+        self._base_url = (base_url or "").strip() or DEFAULT_ENDPOINT
         # 连接上的思考深浅,每次请求都带上(见 app/llm/thinking.py)
         self._extra = anthropic_params(thinking)
         self._client = AsyncAnthropic(
-            api_key=api_key, base_url=base_url, http_client=make_http_client()
+            api_key=api_key,
+            base_url=self._base_url,
+            http_client=make_http_client(),
+            # 不让 SDK 在后台自动重发(默认 5xx / 429 / 529 / 超时各再发两次):重不重发由玩家点重试 / 重来决定。
+            # 中转站回 524 或超时的时候上游往往还在写、照样计费,悄悄重发就是多扣钱、多等几轮超时。
+            # 每次请求都新建客户端,没有「复用的旧连接被对面断掉」要靠重试兜底的情况
+            max_retries=0,
         )
 
     def _map_error(self, e: Exception) -> LLMError:
-        endpoint = self._base_url or DEFAULT_ENDPOINT
+        endpoint = self._base_url
         # 报错只写上游原话和事实,不写建议(界面上直接给用户看)
         # APITimeoutError subclasses APIConnectionError, so it goes first
+        if isinstance(e, anthropic.APIStatusError) and 200 <= e.status_code < 300:
+            return LLMError(_stream_error_message(e))
         if isinstance(e, anthropic.APIStatusError):
             return LLMError(status_message(e.status_code, e.body if e.body is not None else e.message))
         if isinstance(e, anthropic.APITimeoutError):
@@ -70,7 +107,14 @@ class AnthropicProvider(LLMProvider):
         if isinstance(e, anthropic.APIConnectionError):
             cause = f": {e.__cause__}" if e.__cause__ else ""
             return LLMError(f"Cannot connect to {endpoint}{cause}")
-        return LLMError(f"Request failed: {e}")
+        # 流开始以后 SDK 不再包一层,读流时的 httpx 异常原样冒上来,而超时异常的文字常常是空的。
+        # 这时已经连上了,所以别用「Cannot connect」开头(前端会认成连不上)。
+        # explained=True:api/connections.py 否则会改用底层异常那句空文字
+        if isinstance(e, httpx.TimeoutException):
+            return LLMError(f"Request to {endpoint} timed out", explained=True)
+        if isinstance(e, httpx.TransportError):
+            return LLMError(f"Stream interrupted: {str(e) or type(e).__name__}", explained=True)
+        return LLMError(f"Request failed: {str(e) or type(e).__name__}")
 
     @staticmethod
     def _split(messages: list[ChatMessage]) -> tuple[str | list[dict], list[dict]]:

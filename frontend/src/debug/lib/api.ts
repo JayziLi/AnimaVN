@@ -198,6 +198,9 @@ export interface CompleteResult {
   raw: string;
   connection_name: string;
   model: string;
+  /** 关了流式时,后端从正文开头 <think>…</think> 里分出来的思考;没有就是 null */
+  reasoning?: string | null;
+  reasoning_type?: 'parsed' | null;
 }
 
 export interface StreamMeta {

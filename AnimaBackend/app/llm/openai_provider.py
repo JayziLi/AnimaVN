@@ -1,6 +1,7 @@
 from collections.abc import AsyncIterator
 from typing import Any
 
+import httpx
 import openai
 from openai import AsyncOpenAI
 
@@ -52,20 +53,29 @@ class OpenAICompatibleProvider(LLMProvider):
     """
 
     def __init__(self, api_key: str | None, base_url: str | None = None, thinking: str | None = None):
-        self._base_url = base_url
+        # 地址栏留空就是官方地址,自己写死:交给 SDK 一个 None 它会改读环境变量 OPENAI_BASE_URL,
+        # 用户环境里设过中转站的话官方 key 就悄悄发去那里;Docker 里这个变量是空字符串,
+        # SDK 拿空字符串当地址,请求直接坏掉
+        self._base_url = (base_url or "").strip() or DEFAULT_ENDPOINT
         # 连接上的思考深浅,每次请求都带上(见 app/llm/thinking.py)
         self._extra = openai_params(thinking)
         # local services (Ollama, LM Studio) need no key, but the SDK requires one
         self._client = AsyncOpenAI(
-            api_key=api_key or "sk-no-key", base_url=base_url, http_client=make_http_client()
+            api_key=api_key or "sk-no-key",
+            base_url=self._base_url,
+            http_client=make_http_client(),
+            # 不让 SDK 在后台自动重发(默认 5xx / 429 / 超时各再发两次):重不重发由玩家点重试 / 重来决定。
+            # 中转站回 524 或超时的时候上游往往还在写、照样计费,悄悄重发就是多扣钱、多等几轮超时。
+            # 每次请求都新建客户端,没有「复用的旧连接被对面断掉」要靠重试兜底的情况
+            max_retries=0,
         )
 
     def _web_page_message(self, status: int) -> str:
-        base = (self._base_url or "").rstrip("/")
+        base = self._base_url.rstrip("/")
         return f"Got a web page instead of an API response from {base or DEFAULT_ENDPOINT} (HTTP {status})"
 
     def _map_error(self, e: Exception) -> LLMError:
-        endpoint = self._base_url or DEFAULT_ENDPOINT
+        endpoint = self._base_url
         # 报错只写上游原话和事实,不写建议(界面上直接给用户看)
         # order matters: specific status errors subclass APIStatusError,
         # and APITimeoutError subclasses APIConnectionError
@@ -78,7 +88,14 @@ class OpenAICompatibleProvider(LLMProvider):
         if isinstance(e, openai.APIConnectionError):
             cause = f": {e.__cause__}" if e.__cause__ else ""
             return LLMError(f"Cannot connect to {endpoint}{cause}")
-        return LLMError(f"Request failed: {e}")
+        # 流开始以后 SDK 不再包一层,读流时的 httpx 异常原样冒上来,而超时异常的文字常常是空的。
+        # 这时已经连上了,所以别用「Cannot connect」开头(前端会认成连不上)。
+        # explained=True:api/connections.py 否则会改用底层异常那句空文字
+        if isinstance(e, httpx.TimeoutException):
+            return LLMError(f"Request to {endpoint} timed out", explained=True)
+        if isinstance(e, httpx.TransportError):
+            return LLMError(f"Stream interrupted: {str(e) or type(e).__name__}", explained=True)
+        return LLMError(f"Request failed: {str(e) or type(e).__name__}")
 
     async def complete(self, messages: list[ChatMessage], model: str) -> str:
         try:

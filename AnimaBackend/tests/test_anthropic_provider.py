@@ -521,3 +521,203 @@ def test_timeout_and_connect_errors_are_plain_facts(monkeypatch):
         with pytest.raises(LLMError) as err:
             run(scenario())
         assert err.value.message == expected
+
+
+# ---- 不在后台悄悄重发 ----
+
+
+async def _drain(events) -> list:
+    return [chunk async for chunk in events]
+
+
+def _call(provider: AnthropicProvider, streaming: bool):
+    messages = [ChatMessage(role="user", content="hi")]
+    if streaming:
+        return _drain(provider.stream(messages, "claude-test"))
+    return provider.complete(messages, "claude-test")
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("status", [500, 529, 429])
+def test_中转站回5xx或429时只发一次_不在后台悄悄重发(monkeypatch, status, streaming):
+    # 不带 x-should-retry:中转站真回错时就是这样,SDK 默认会照这个重发两次
+    calls: list[httpx.Request] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(
+            status, json={"type": "error", "error": {"type": "api_error", "message": "detail"}}
+        )
+
+    client = install_transport(monkeypatch, handler)
+
+    async def scenario():
+        try:
+            return await _call(AnthropicProvider("secret", "https://anthropic.test"), streaming)
+        finally:
+            await client.aclose()
+
+    with pytest.raises(LLMError, match="detail"):
+        run(scenario())
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+def test_读超时也只发一次(monkeypatch, streaming):
+    calls: list[httpx.Request] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        raise httpx.ReadTimeout("", request=request)
+
+    client = install_transport(monkeypatch, handler)
+
+    async def scenario():
+        try:
+            return await _call(AnthropicProvider("secret", "https://anthropic.test"), streaming)
+        finally:
+            await client.aclose()
+
+    with pytest.raises(LLMError) as err:
+        run(scenario())
+    assert err.value.message == "Request to https://anthropic.test timed out"
+    assert len(calls) == 1
+
+
+# ---- 地址栏留空 = 官方地址,不改读环境变量 ----
+
+
+MODELS = {"data": [{"type": "model", "id": "claude-a", "display_name": "A", "created_at": "2026-01-01T00:00:00Z"}], "has_more": False}
+
+
+def _list_models_seen(monkeypatch, base_url, handler=None) -> list[httpx.Request]:
+    seen: list[httpx.Request] = []
+
+    async def default(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=MODELS)
+
+    async def recording(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return await (handler or default)(request)
+
+    client = install_transport(monkeypatch, recording)
+
+    async def scenario():
+        try:
+            return await AnthropicProvider("sk-ant-official", base_url).list_models()
+        finally:
+            await client.aclose()
+
+    run(scenario())
+    return seen
+
+
+@pytest.mark.parametrize("base_url", [None, "", "  "])
+def test_地址栏留空就连官方地址_不改读环境变量里的中转站(monkeypatch, base_url):
+    # 用中转跑 Claude Code 的人常在用户级环境变量里设 ANTHROPIC_BASE_URL,启动器会整个传给后端
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://relay.invalid")
+
+    seen = _list_models_seen(monkeypatch, base_url)
+
+    assert [(r.url.host, r.url.path) for r in seen] == [("api.anthropic.com", "/v1/models")]
+    assert seen[0].headers["x-api-key"] == "sk-ant-official"
+
+
+def test_自己填的地址照常生效_环境变量也盖不掉(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://relay.invalid")
+
+    seen = _list_models_seen(monkeypatch, "https://anthropic.test")
+
+    assert [(r.url.host, r.url.path) for r in seen] == [("anthropic.test", "/v1/models")]
+
+
+def test_地址留空时连不上_报错写的就是实际去连的官方地址(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://relay.invalid")
+    hosts: list[str] = []
+
+    async def refuse(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        raise httpx.ConnectError("refused", request=request)
+
+    with pytest.raises(LLMError) as err:
+        _list_models_seen(monkeypatch, None, refuse)
+    assert set(hosts) == {"api.anthropic.com"}
+    assert err.value.message == "Cannot connect to https://api.anthropic.com: refused"
+
+
+# ---- 流开始以后才出错 ----
+
+
+def _stream_collect(monkeypatch, handler) -> tuple[list[str], LLMError]:
+    client = install_transport(monkeypatch, handler)
+    got: list[str] = []
+
+    async def scenario():
+        try:
+            provider = AnthropicProvider("secret", "https://anthropic.test")
+            async for chunk in provider.stream([ChatMessage(role="user", content="hi")], "claude-test"):
+                got.append(chunk.text)
+        finally:
+            await client.aclose()
+
+    with pytest.raises(LLMError) as err:
+        run(scenario())
+    return got, err.value
+
+
+TEXT_DELTA = {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Hello"}}
+
+
+@pytest.mark.parametrize(
+    ("error_type", "upstream", "expected"),
+    [
+        ("overloaded_error", "Overloaded", "529: Overloaded"),
+        ("api_error", "Internal server error", "500 Internal Server Error: Internal server error"),
+        ("rate_limit_error", "Slow down", "429 Too Many Requests: Slow down"),
+        # 中转站自己起名的类型查不到对应的状态码,就只说流断了 + 原话
+        ("relay_upstream_error", "上游断开", "Stream interrupted: 上游断开"),
+    ],
+)
+@pytest.mark.parametrize("after_text", [False, True])
+def test_流开始以后推来error事件_报错不再写成200_OK(monkeypatch, error_type, upstream, expected, after_text):
+    events = [{"type": "message_start", "message": message_response([])}]
+    if after_text:
+        events.append(TEXT_DELTA)
+    events.append({"type": "error", "error": {"type": error_type, "message": upstream}})
+
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        return sse_response(events)
+
+    got, err = _stream_collect(monkeypatch, handler)
+
+    assert got == (["Hello"] if after_text else [])
+    assert err.message == expected
+
+
+def _then_fail(exc: Exception):
+    async def body():
+        start = {"type": "message_start", "message": message_response([])}
+        yield f"event: message_start\ndata: {json.dumps(start)}\n\n".encode()
+        yield f"event: content_block_delta\ndata: {json.dumps(TEXT_DELTA)}\n\n".encode()
+        raise exc
+
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=body())
+
+    return handler
+
+
+def test_流写到一半读超时_报错说超时_不是空的Request_failed(monkeypatch):
+    got, err = _stream_collect(monkeypatch, _then_fail(httpx.ReadTimeout("")))
+
+    assert got == ["Hello"]
+    assert err.message == "Request to https://anthropic.test timed out"
+    assert err.explained
+
+
+def test_流写到一半连接断了_报错说中断了_冒号后面不是空的(monkeypatch):
+    got, err = _stream_collect(monkeypatch, _then_fail(httpx.ReadError("")))
+
+    assert got == ["Hello"]
+    assert err.message == "Stream interrupted: ReadError"
+    assert err.explained
