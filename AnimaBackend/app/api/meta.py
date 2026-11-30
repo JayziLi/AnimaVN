@@ -26,7 +26,8 @@ def _last_backup(db: Path) -> dict | None:
         *folder.glob(f"{startup.MANUAL_PREFIX}*"),
         *db.parent.glob(f"{db.name}.bak*"),
     ]
-    files = [p for p in found if p.is_file()]
+    # 备份旁边的 -wal / -shm 不算(清理时读备份留下的,比备份本身新,会被当成「刚备份过」)
+    files = [p for p in found if p.is_file() and not startup.is_sidecar(p)]
     if not files:
         return None
     newest = max(files, key=lambda p: p.stat().st_mtime)

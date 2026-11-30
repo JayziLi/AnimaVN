@@ -83,3 +83,59 @@ def test_images_shrink_with_w(client: TestClient, make_sprite_pack):
     assert small.headers["etag"] == f'"{sha}.w50"'
     decoded = cv2.imdecode(np.frombuffer(small.content, np.uint8), cv2.IMREAD_UNCHANGED)
     assert decoded.shape[1] == 50
+
+
+SVG = b'<svg xmlns="http://www.w3.org/2000/svg"><script>fetch("/api/connections")</script></svg>'
+HTML = b"<html><body><script>fetch('/api/connections')</script></body></html>"
+
+
+@pytest.mark.parametrize("switch", [True, False])
+def test_库里以前存进来的网页和SVG_只当下载文件发_不在本站地址下当网页打开(client: TestClient, monkeypatch, switch):
+    """修之前从别人改过的角色包导进来的行:类型列是 text/html、image/svg+xml。四个出文件的接口都不能照它发"""
+    from app.db import get_db
+    from app.main import app
+    from app.models import CgAsset, CgPack, PackSprite, SceneAsset, ScenePack, SpritePack
+    from app.storage import refs
+
+    monkeypatch.setattr(settings, "storage_files", switch)  # 文件在仓库里 / 只在库里,两条出文件的路都要兜住
+    gen = app.dependency_overrides[get_db]()
+    db = next(gen)
+    sp, sc, cg = SpritePack(name="立绘"), ScenePack(name="场景"), CgPack(name="CG")
+    db.add_all([sp, sc, cg])
+    db.flush()
+    sprite = PackSprite(pack_id=sp.id, label="平静", mime="image/svg+xml")
+    bg = SceneAsset(pack_id=sc.id, kind="bg", label="港口", mime="text/html")
+    pic = CgAsset(pack_id=cg.id, label="花火", mime="text/html")
+    db.add_all([sprite, bg, pic])
+    db.flush()
+    refs.save(refs.SPRITE, sprite, SVG, "image/svg+xml", db)
+    refs.save(refs.SCENE_ASSET, bg, HTML, "text/html", db)
+    refs.save(refs.CG_ASSET, pic, HTML, "text/html", db)
+    db.commit()
+    urls = [
+        f"/api/blobs/{sha_of(SVG)}",
+        f"/api/blobs/{sha_of(SVG)}?w=64",
+        f"/api/blobs/{sha_of(HTML)}",
+        f"/api/sprite-packs/{sp.id}/sprites/{sprite.id}/image",
+        f"/api/sprite-packs/{sp.id}/sprites/{sprite.id}/image?w=256",
+        f"/api/scene-packs/{sc.id}/assets/{bg.id}/file",
+        f"/api/scene-packs/{sc.id}/assets/{bg.id}/file?w=256",
+        f"/api/cg-packs/{cg.id}/assets/{pic.id}/file",
+    ]
+    gen.close()
+    for url in urls:
+        got = client.get(url)
+        assert got.status_code == 200, url
+        assert got.headers["content-type"] == "application/octet-stream", url
+        assert got.headers["content-disposition"] == "attachment", url
+        assert got.headers["x-content-type-options"] == "nosniff", url
+
+
+def test_正常的图和曲子照原来的类型发_不变成下载(client: TestClient, make_sprite_pack):
+    sprite = _sprite(client, make_sprite_pack)
+    for url in (f"/api/blobs/{sprite['image_sha']}", f"/api/sprite-packs/{sprite['pack_id']}/sprites/{sprite['id']}/image"):
+        got = client.get(url)
+        assert got.headers["content-type"] == "image/png" and "content-disposition" not in got.headers
+    bgm = _bgm(client)
+    got = client.get(f"/api/scene-packs/{bgm['pack_id']}/assets/{bgm['id']}/file")
+    assert got.headers["content-type"] == "audio/mpeg" and "content-disposition" not in got.headers

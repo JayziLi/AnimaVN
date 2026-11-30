@@ -58,7 +58,8 @@ def backup_files(db_path: Path) -> list[Path]:
     folder = startup.backups_dir(db_path)
     found = [*folder.glob(f"{startup.BACKUP_PREFIX}*"), *folder.glob(f"{startup.MANUAL_PREFIX}*")]
     found += db_path.parent.glob(f"{db_path.name}.bak*")
-    return sorted(p for p in found if p.is_file())
+    # 备份旁边的 -wal / -shm 不是备份(见 startup.SIDECARS)
+    return sorted(p for p in found if p.is_file() and not startup.is_sidecar(p))
 
 
 # ── 清理 ──
@@ -87,11 +88,18 @@ def shas_in(conn: sqlite3.Connection) -> set[str]:
     return out
 
 
+def _has_wal(path: Path) -> bool:
+    wal = Path(f"{path}-wal")
+    return wal.is_file() and wal.stat().st_size > 0
+
+
 def referenced(db_path: Path) -> set[str]:
     keep: set[str] = set()
     for path in [db_path, *backup_files(db_path)]:
         try:
-            conn = startup.open_ro(path)
+            # 备份按「不会再变的文件」打开:不在它旁边留 -shm / -wal(库是 WAL 时备份也是,见 startup.open_ro)。
+            # 现在的库还在写,照常打开;备份旁边有带内容的 -wal(手动连它一起拷的)时也照常打开,不然那里面的引用会漏算
+            conn = startup.open_ro(path, immutable=path != db_path and not _has_wal(path))
             try:
                 keep |= shas_in(conn)
             finally:

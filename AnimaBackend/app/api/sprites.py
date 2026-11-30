@@ -20,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 # 名字和图片的校验在 app/assets/common.py(立绘、场景包、声音共用);这几个名字连同 LABEL_MAX
 # 在这里留着同名导出,外面的脚本 from app.api.sprites import ... 照旧能用
 from app import bindings
+from app.api.blobs import served_type
 from app.assets.common import MAX_IMAGE_BYTES, clean_aliases, clean_label, sniff_image_mime, unique_pack_name
 from app.contracts import LABEL_MAX  # noqa: F401  (同名导出)
 from app.db import get_db
@@ -422,14 +423,17 @@ def get_sprite_image(
     if data is None:
         raise HTTPException(404, "这条立绘还没有图")
     small = shrink_image(data, w) if w else None
+    # 类型列不是认得的图(修之前从别人改过的包导进来的网页、SVG)时当下载文件发,见 served_type
+    media, extra = ("image/webp", {}) if small else served_type(sprite.mime)
     return Response(
         content=small or data,
-        media_type="image/webp" if small else sprite.mime,
+        media_type=media,
         headers={
             # 前端请求的 URL 里带着 ?v=image_version,换图后 URL 就变了,
             # 所以同一个 URL 对应的内容永远不会变,可以放心长期缓存
             "Cache-Control": "private, max-age=31536000, immutable",
             "X-Content-Type-Options": "nosniff",
+            **extra,
         },
     )
 

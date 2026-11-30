@@ -15,6 +15,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app import bindings, cg_sync
+from app.api.blobs import served_type
 from app.assets.common import MAX_IMAGE_BYTES, clean_aliases, clean_label, sniff_image_mime, unique_pack_name
 from app.db import get_db
 from app.images import MAX_WIDTH, MIN_WIDTH, shrink_image
@@ -479,13 +480,16 @@ def get_asset_file(
     if data is None:
         raise HTTPException(404, "这条素材还没有文件")
     small = shrink_image(data, w) if w and asset.kind in ("bg", "cg") else None
+    # 类型列不是认得的图 / 音频(修之前从别人改过的包导进来的网页、SVG)时当下载文件发,见 served_type
+    media, extra = ("image/webp", {}) if small else served_type(asset.mime)
     return Response(
         content=small or data,
-        media_type="image/webp" if small else asset.mime,
+        media_type=media,
         headers={
             # URL 里带 ?v=file_version,换文件后 URL 就变了,同一个 URL 的内容永远不变
             "Cache-Control": "private, max-age=31536000, immutable",
             "X-Content-Type-Options": "nosniff",
+            **extra,
         },
     )
 

@@ -32,6 +32,13 @@ BACKUP_PREFIX = "animabackend.db.pre-migrate-"
 # 设置 → 数据里手动点的备份(app/storage/backup.py)
 MANUAL_PREFIX = "animabackend.db.manual-"
 SPARE_BYTES = 512 * 1024 * 1024  # 备份以外再留 0.5 GB,别把盘写满
+# SQLite 放在库旁边的文件:WAL 库一打开就在旁边建 -wal / -shm,老的回滚日志是 -journal。按前缀找备份时会一起找到,
+# 得排除:把 -shm 当成一份备份去读会报「不是数据库」(清理整个停掉),轮换时它们还会占掉真备份的名额
+SIDECARS = ("-wal", "-shm", "-journal")
+
+
+def is_sidecar(p: Path) -> bool:
+    return p.name.endswith(SIDECARS)
 
 
 def db_path(url: str | None = None) -> Path | None:
@@ -50,8 +57,12 @@ def backups_dir(db: Path) -> Path:
     return db.parent / "backups"
 
 
-def open_ro(db: Path) -> sqlite3.Connection:
-    return sqlite3.connect(f"file:{quote(db.as_posix())}?mode=ro", uri=True)
+def open_ro(db: Path, *, immutable: bool = False) -> sqlite3.Connection:
+    """只读打开。immutable:当它是不会再变的文件(备份),不建也不看旁边的 -wal / -shm。
+    库瘦身以后是 WAL,在线备份拷过去的文件头也带着 WAL 标记,普通只读打开会在备份旁边留下 -shm / -wal,关掉也删不掉。
+    还在写的库(现在用的那个)别用 immutable:它的 -wal 里还有没并进主文件的内容,会读漏"""
+    query = "mode=ro&immutable=1" if immutable else "mode=ro"
+    return sqlite3.connect(f"file:{quote(db.as_posix())}?{query}", uri=True)
 
 
 def open_rw(db: Path) -> sqlite3.Connection:
@@ -78,9 +89,21 @@ def backup(db: Path, now: datetime | None = None, prefix: str = BACKUP_PREFIX, k
     finally:
         dst.close()
         src.close()
-    for old in sorted(folder.glob(f"{prefix}*"))[:-keep]:
-        old.unlink()
+    _rotate(folder, prefix, keep)
     return str(target)
+
+
+def _rotate(folder: Path, prefix: str, keep: int) -> None:
+    """同一种备份只留最近 keep 份:旁文件不算份数,删一份备份时连它的旁文件一起删;
+    主文件已经不在的旁文件(修这个以前的轮换留下的)也删掉"""
+    for old in sorted(p for p in folder.glob(f"{prefix}*") if not is_sidecar(p))[:-keep]:
+        old.unlink()
+        for side in SIDECARS:
+            Path(f"{old}{side}").unlink(missing_ok=True)
+    for p in folder.glob(f"{prefix}*"):
+        side = next((s for s in SIDECARS if p.name.endswith(s)), None)
+        if side and not p.with_name(p.name[: -len(side)]).exists():
+            p.unlink(missing_ok=True)
 
 
 def run(app_version: str, mode: str | None = None, url: str | None = None) -> MigrationReport:

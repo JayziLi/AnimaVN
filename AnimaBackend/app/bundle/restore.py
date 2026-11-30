@@ -15,24 +15,31 @@
   导入时不靠地址判断同机,SSH 隧道的 127.0.0.1 其实在别的电脑上。
   语音的配对表(名单是立绘包或内置名单、target 是声音、格子是情绪行)一起建。
 - 返回 Created:建了什么(撤销用,app/importer/jobs.py)和一句一句的报告。
+- 包可能被人手改过、或者是别的工具做的,清单里的东西不全信:立绘 / 背景 / 曲子 / CG 的类型按文件头重新认(认不出的
+  文件不放进仓库,这一行当没有文件);素材行的字段按列的类型和上传接口的规矩洗一遍(洗完撞名的往后加编号);场景包里种类不认识的行不建。报告里写一句。
 """
 
 from __future__ import annotations
 
 import base64
 import copy
+import math
+import re
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from sqlalchemy import select
+from pydantic import ValidationError
+from sqlalchemy import Boolean, Float, Integer, String, select
 from sqlalchemy.orm import Session
 
 from app import bindings
+from app.api.scenes import sniff_audio_mime
 from app.assets.common import sniff_image_mime, unique_pack_name
 from app.bundle.collect import BUILTIN, IMAGEGEN_KEY, PACK_PREFIX, PLUGIN_PREFIX, PRESET_BINDINGS, PRESET_FIELDS, voice_detail
 from app.bundle.read import BundleError, Manifest, check_refs, safe_path
 from app.config import settings
+from app.contracts import LABEL_FORBIDDEN, LABEL_MAX
 from app.importer.cards import normalize
 from app.models import (
     AppSetting,
@@ -57,6 +64,7 @@ from app.models import (
     VoiceProfile,
     WordRecord,
 )
+from app.schemas import SpriteEffect
 from app.storage import refs
 from app.storage.blobs import mime_for_name, store
 from app.tts.http import is_local  # noqa: F401  classify.py 从这里用
@@ -76,6 +84,13 @@ DEFAULT_CONNECTIONS = {
     "minimax": ("MiniMax", "https://api.minimaxi.com"),
     "openai": ("中转站", ""),
 }
+# 场景包素材的种类(同 schemas.SceneKind)。别的种类建出来,场景包的素材列表一读就 500
+SCENE_KINDS = ("bg", "bgm", "cg")
+# 名字里不许有的字符(同 app/assets/common.py 的 clean_label:名字会塞进 <sprite:{表情}>、【{表情}】这类标签,
+# 带括号解析器就分不清标签在哪结束);名字洗完是空的时候用的
+_LABEL_BAD = re.compile("[" + re.escape(LABEL_FORBIDDEN) + "]")
+_DEFAULT_LABEL = {"sprite": "表情", "bg": "背景", "bgm": "曲子", "cg": "CG"}
+_INT_RANGE = range(-(2**63), 2**63)  # SQLite 整数列放得下的
 
 
 def default_connection(db: Session, engine: str) -> TtsConnection | None:
@@ -192,6 +207,116 @@ def _columns(model, data: dict, skip: set[str]) -> dict:
     return {k: copy.deepcopy(v) for k, v in data.items() if k in cols and k not in _NEVER and k not in skip}
 
 
+def _typed(model, values: dict) -> dict:
+    """_columns 抄来的值按列的类型筛一遍(手改的包、别的工具做的包会写歪):文字列要文字、整数列要整数、
+    开关列要真假、小数列要数字。不对的去掉,用列的默认值 —— 不然有的建行时就报错(整个导入失败),
+    有的存进去以后,列表接口一读就 500。JSON 列由 _clean_item 洗"""
+    cols = model.__table__.columns
+    out = {}
+    for k, v in values.items():
+        t = cols[k].type
+        if v is None:
+            ok = cols[k].nullable
+        elif isinstance(t, Boolean):
+            ok = isinstance(v, bool)
+        elif isinstance(t, Integer):
+            ok = isinstance(v, int) and not isinstance(v, bool) and v in _INT_RANGE
+        elif isinstance(t, Float):
+            v = _as_float(v)
+            ok = v is not None
+        elif isinstance(t, String):
+            ok = isinstance(v, str)
+        else:
+            ok = True
+        if ok:
+            out[k] = v
+    return out
+
+
+def _as_float(v) -> float | None:
+    """小数列的值换成小数。不是数字、无穷大 / NaN 是 None;JSON 里能写几百位的整数,换成小数会 OverflowError
+    (没人接住,整个导入接口就 500),也当 None。整数也换成小数存:太大的整数 SQLite 的整数放不下"""
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return None
+    try:
+        f = float(v)
+    except OverflowError:
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _label(raw, fallback: str) -> str:
+    """AI 要点名的名字:去掉不许有的括号、去空白,截到 LABEL_MAX(同上传接口 clean_label 的规矩,只是不报错)"""
+    name = _LABEL_BAD.sub("", raw).strip()[:LABEL_MAX].strip() if isinstance(raw, str) else ""
+    return name or fallback
+
+
+def _effect(raw) -> dict | None:
+    """立绘特效:每一样都得是 SpriteEffect 收的(前端清单里的 id,有长度上限),不收的那一样当没设;
+    被去掉以后一样都没剩就是 null(同改立绘接口:全空存 null)。原样合格的不动"""
+    if not isinstance(raw, dict):
+        return None
+    out = dict(raw)
+    for name in SpriteEffect.model_fields:
+        try:
+            SpriteEffect.model_validate({name: raw.get(name)})
+        except ValidationError:
+            out[name] = None
+    if out != raw and not any(out.get(n) for n in SpriteEffect.model_fields):
+        return None
+    return out
+
+
+def _clean_item(kind: str, values: dict) -> dict:
+    """素材行的名字和几个 JSON 列照上传接口的规矩洗一遍(类型 _typed 已经筛过)。kind:sprite 或场景素材 / CG 的种类。
+    出接口时 SpriteOut / SceneAssetOut 要 aliases、forms 是文字列表,face_scan 是对象,effect 合 SpriteEffect,
+    不合的存进去,这个包的列表就一直 500"""
+    out = dict(values)
+    out["label"] = _label(values.get("label"), _DEFAULT_LABEL.get(kind, "素材"))
+    if "aliases" in values:
+        seen, aliases = {out["label"].casefold()}, []
+        for a in values["aliases"] if isinstance(values["aliases"], list) else []:
+            name = _label(a, "")
+            if name and name.casefold() not in seen:
+                seen.add(name.casefold())
+                aliases.append(name)
+        out["aliases"] = aliases
+    if "forms" in values:
+        out["forms"] = [f for f in values["forms"] if isinstance(f, str)] if isinstance(values["forms"], list) else []
+    if "face_scan" in values and not isinstance(values["face_scan"], dict):
+        out["face_scan"] = None
+    if "effect" in values:
+        out["effect"] = _effect(values["effect"])
+    return out
+
+
+def _free_label(name: str, taken: set[str]) -> str:
+    """X、X 2、X 3…(不分大小写,同 _unique_name);加了编号也截在 LABEL_MAX 以内,不然这一行在改立绘接口里一保存就说名字太长"""
+    cand, n = name, 2
+    while cand.casefold() in taken:
+        suffix = f" {n}"
+        cand, n = name[: LABEL_MAX - len(suffix)].rstrip() + suffix, n + 1
+    return cand
+
+
+def _claim_names(values: dict, taken: set[str]) -> dict:
+    """同一组素材里名字 / 别名不能撞(同上传接口的 _check_unique:撞了 AI 点名就不知道该换哪张图)。
+    _clean_item 洗完会洗出撞名的(几行名字都不是文字、都成了默认名;去掉括号、截到 40 个字以后一样)。
+    名字撞了往后加「 2」「 3」,别名撞了丢掉;这一行用掉的记进 taken(casefold)"""
+    out = dict(values)
+    out["label"] = _free_label(values["label"], taken)
+    taken.add(out["label"].casefold())
+    if "aliases" in values:
+        out["aliases"] = [a for a in values["aliases"] if a.casefold() not in taken]
+        taken.update(a.casefold() for a in out["aliases"])
+    return out
+
+
+def _usable(pack_kind: str, item: dict) -> bool:
+    """这一行建不建:场景包里种类不认识的不建(见 SCENE_KINDS)"""
+    return pack_kind != "scene" or item.get("kind") in SCENE_KINDS
+
+
 def pack_detail(kind: str, pack: dict) -> str:
     """「14 张」「16 张背景、7 首 BGM」「6 张 CG、12 张差分」(同 collect.py 给导出面板的)"""
     items = [i for i in pack.get("items") or [] if isinstance(i, dict)]
@@ -231,19 +356,34 @@ class _Files:
         self.db, self.folder = db, Path(folder)
         self._sha: dict[str, str] = {}
         self._mime: dict[str, str] = {}
+        self._sniffed: dict[tuple, str | None] = {}  # (文件, 认类型的函数) → 认出来的类型
 
     def read(self, rel: str) -> bytes:
         return safe_path(self.folder, rel).read_bytes()
 
-    def put(self, ref: refs.BlobRef, row, rel: str | None, mime: str | None) -> None:
-        if not rel or not mime:
-            return
-        if settings.storage_files and rel in self._sha:
+    def put(self, ref: refs.BlobRef, row, rel: str | None, declared, sniff) -> bool:
+        """放这一行的文件。类型按文件头重新认(sniff),清单里写的(declared)只用来看有没有文件:
+        别人改过的包能把带脚本的 SVG / 网页写成「图片」,照它记类型,出文件的接口就会当网页发给浏览器,
+        在本站地址下跑脚本(上传、文件夹导入都认文件头,这里一样)。认不出的不放进仓库,这一行当没有文件
+        (类型置空,接口回「还没有图」),返回 False"""
+        if not rel or not declared:
+            return True
+        key = (rel, sniff)
+        cached = settings.storage_files and key in self._sniffed
+        data = None if cached else self.read(rel)
+        mime = self._sniffed[key] if cached else sniff(data)
+        self._sniffed[key] = mime
+        # 这一行的类型列是 _columns 从清单抄来的,一定要盖掉
+        setattr(row, ref.mime, mime)
+        if mime is None:
+            return False
+        if cached:
             setattr(row, ref.sha, self._sha[rel])
             setattr(row, ref.data, None)
-            return
-        refs.save(ref, row, self.read(rel), mime, self.db)
-        self._sha[rel] = getattr(row, ref.sha)
+        else:
+            refs.save(ref, row, data, mime, self.db)
+            self._sha[rel] = getattr(row, ref.sha)
+        return True
 
     def put_file(self, rel: str | None) -> tuple[str, str] | None:
         """声音的文件(参考音频、模型):原样放进仓库(大文件按块拷;wav 不转码),返回 (指纹, 类型)"""
@@ -323,7 +463,8 @@ class _Restorer:
             self.packs[pack["key"]] = _new_id()
             self.pack_kind[pack["key"]] = pack["kind"]
             for item in pack.get("items") or []:
-                self.items[item["key"]] = _new_id()
+                if _usable(pack["kind"], item):  # 不建的行不分编号:指着它的引用照「指不到」写 null
+                    self.items[item["key"]] = _new_id()
 
     def _ref(self, key) -> str | None:
         return self.items.get(key) if isinstance(key, str) else None
@@ -460,29 +601,49 @@ class _Restorer:
         pid = self.packs[pack["key"]]
         own = {i["key"] for i in pack.get("items") or []}
         head = pack["pack"]
-        row = pack_model(id=pid, **_columns(pack_model, head, {"name", "title_bgm_id", "source_scene_pack_id"}))
+        row = pack_model(id=pid, **_typed(pack_model, _columns(pack_model, head, {"name", "title_bgm_id", "source_scene_pack_id"})))
         row.name = unique_pack_name(db, pack_model, str(head.get("name") or noun))
         if kind == "scene":
             title = head.get("title_bgm_id")
             row.title_bgm_id = self._ref(title) if title in own else None
         db.add(row)
         db.flush()
+        unknown = unreadable = fixed = 0
+        # (种类, 挂在哪张 CG 下) → 这一组已经用掉的名字和别名。分组同上传接口的 _check_unique:
+        # 立绘整包一组;场景包按种类分(背景、曲子可以同名),差分只和同一张 CG 的差分比
+        taken: dict[tuple, set[str]] = {}
         for item in pack.get("items") or []:
-            values = _columns(row_model, item, {ref.data, ref.sha, "bgm_id", "parent_id", "file"})
+            if not _usable(kind, item):
+                unknown += 1
+                continue
+            raw = _columns(row_model, item, {ref.data, ref.sha, "bgm_id", "parent_id", "file"})
+            # 先看是不是文字再查 own:手改的包能把它写成列表,直接 in 一个集合会抛 TypeError
+            parent = item.get("parent_id") if hasattr(row_model, "parent_id") else None
+            parent_id = self._ref(parent) if isinstance(parent, str) and parent in own else None
+            values = _clean_item(item["kind"] if kind == "scene" else kind, _typed(row_model, raw))
+            values = _claim_names(values, taken.setdefault((values.get("kind"), parent_id), set()))
+            fixed += values != raw
             new = row_model(id=self.items[item["key"]], pack_id=pid, **values)
             if hasattr(row_model, "bgm_id"):
                 new.bgm_id = self._ref(item.get("bgm_id"))
             if hasattr(row_model, "parent_id"):
-                parent = item.get("parent_id")
-                new.parent_id = self._ref(parent) if parent in own else None
-            self.files.put(ref, new, item.get("file"), item.get("mime"))
+                new.parent_id = parent_id
+            sniff = sniff_audio_mime if kind == "scene" and new.kind == "bgm" else sniff_image_mime
+            unreadable += not self.files.put(ref, new, item.get("file"), item.get("mime"), sniff)
             db.add(new)
         if kind == "sprite":
             for layout in (pack.get("layouts") or [])[:1]:
-                db.add(SpritePackLayout(pack_id=pid, **_columns(SpritePackLayout, layout, {"pack_id"})))
+                db.add(SpritePackLayout(pack_id=pid, **_typed(SpritePackLayout, _columns(SpritePackLayout, layout, {"pack_id"}))))
         db.flush()
         getattr(self.created, created_key).append(pid)
-        self.created.lines.append(f"新建{noun}「{row.name}」({pack_detail(kind, pack)})")
+        line = f"新建{noun}「{row.name}」({pack_detail(kind, pack)})"
+        if unreadable:
+            line += f";{unreadable} 个文件认不出格式(只收 PNG / JPEG / WebP / GIF 图片和常见音频),没导进来"
+        if unknown:
+            line += f";{unknown} 条素材的种类不认识(只认背景 / BGM / CG),没导进来"
+        if fixed:
+            line += f";{fixed} 条素材有字段不对(名字带括号或重名、特效写歪这类),已经改正"
+        self.created.lines.append(line)
         return pid
 
     # ── 认词记录、配对表 ──

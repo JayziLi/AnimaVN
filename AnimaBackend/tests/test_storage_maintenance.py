@@ -151,3 +151,69 @@ def test_storage_endpoints(client: TestClient, make_sprite_pack, monkeypatch, li
         assert client.post("/api/meta/storage/check").status_code == 409
     finally:
         maintenance.busy.release()
+
+
+# ── 库瘦身成 WAL 以后(python -m app.storage slim):备份也带着 WAL 标记,读它不能在旁边留下 -shm / -wal ──
+
+SIDE = ("-wal", "-shm", "-journal")
+
+
+def _to_wal(db: Path) -> None:
+    """照 slim.py 那样把库改成 WAL(改的是文件头,一直留着)"""
+    import sqlite3
+
+    conn = sqlite3.connect(db)
+    assert conn.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+    conn.close()
+
+
+def _sides(folder: Path) -> list[str]:
+    return sorted(p.name for p in folder.iterdir() if p.name.endswith(SIDE))
+
+
+def test_库是WAL时_备份完连着清理两次都成功_备份旁边不留下_shm_wal(live):
+    db, factory = live
+    _to_wal(db)
+    blobs = store()
+    copy_all(factory, blobs)
+    maintenance.backup_now(db)
+    for _ in range(2):
+        maintenance.clean(db, blobs, now=NOW)  # 修之前第二次报「读不出 …-shm(file is not a database)」
+    assert _sides(startup.backups_dir(db)) == []
+
+
+def test_备份旁边已经有旧的_shm_wal_清理照样成功_它们也不算一份备份(live, client: TestClient, monkeypatch):
+    db, factory = live
+    _to_wal(db)
+    blobs = store()
+    copy_all(factory, blobs)
+    made = startup.backups_dir(db) / maintenance.backup_now(db)["name"]
+    # 用户的真库里已经有了:修之前清理时只读打开备份留下的(-shm 32768 字节乱码、-wal 0 字节),比备份本身新
+    Path(f"{made}-shm").write_bytes(os.urandom(32768))
+    Path(f"{made}-wal").write_bytes(b"")
+    later = made.stat().st_mtime + 60
+    for side in ("-shm", "-wal"):
+        os.utime(f"{made}{side}", (later, later))
+    assert maintenance.backup_files(db) == [made]
+    maintenance.clean(db, blobs, now=NOW)
+    monkeypatch.setattr(startup, "db_path", lambda url=None: db)
+    assert client.get("/api/meta/migrations").json()["last_backup"]["name"] == made.name
+
+
+@pytest.mark.parametrize("prefix, keep", [(startup.MANUAL_PREFIX, maintenance.KEEP_MANUAL), (startup.BACKUP_PREFIX, startup.KEEP_BACKUPS)])
+def test_每份备份都带着旁文件时_轮换照样留够份数_删备份时旁文件一起删(live, prefix, keep):
+    db, _ = live
+    folder = startup.backups_dir(db)
+    folder.mkdir()
+    # 主文件早就删了的孤儿旁文件(修之前的轮换留下的)
+    orphan = folder / f"{prefix}20261001-000000-wal"
+    orphan.write_bytes(b"")
+    for i in range(keep + 2):
+        path = Path(startup.backup(db, now=NOW + timedelta(minutes=i), prefix=prefix, keep=keep))
+        Path(f"{path}-shm").write_bytes(b"\0" * 32768)
+        Path(f"{path}-wal").write_bytes(b"")
+    mains = sorted(p.name for p in folder.glob(f"{prefix}*") if not p.name.endswith(SIDE))
+    assert len(mains) == keep and mains[-1].endswith(f"20261011-12{keep + 1:02d}00")
+    # 剩下的旁文件都跟着一份还在的备份;孤儿删掉了
+    assert not orphan.exists()
+    assert all(any(s.startswith(m) for m in mains) for s in _sides(folder))
