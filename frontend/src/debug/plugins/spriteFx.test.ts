@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { TYPE_SOUNDS } from '../vn/typeSound';
-import { FX_BUBBLES, FX_MOTIONS, FX_SOUNDS, MOTION_FRAMES, fxStep, fxSwapsInstantly, motionPlaying, normalizeEffect } from './spriteFx';
+import {
+  FX_BUBBLES,
+  FX_MOTIONS,
+  FX_SOUNDS,
+  MOTION_FRAMES,
+  fxStep,
+  fxSwapsInstantly,
+  motionPlaying,
+  normalizeEffect,
+  startMotion,
+} from './spriteFx';
 
 describe('normalizeEffect', () => {
   it('keeps known ids and treats unknown ones as not set', () => {
@@ -99,5 +109,39 @@ describe('motionPlaying:上一个动作还没放完又换了表情,也直接换(
     expect(motionPlaying(layer())).toBe(false);
     expect(motionPlaying(layer('finished'))).toBe(false);
     expect(motionPlaying(null)).toBe(false);
+  });
+});
+
+describe('startMotion:上一个动作还在放又来一个,从眼下的位置接着放(不掉回原位、旧的不再冒出来)', () => {
+  const fakeLayer = (running: number) => {
+    const cancelled: number[] = [];
+    const calls: { frames: Keyframe[]; timing: KeyframeAnimationOptions }[] = [];
+    const el = {
+      getAnimations: () => Array.from({ length: running }, (_, i) => ({ cancel: () => cancelled.push(i) })),
+      animate: (frames: Keyframe[], timing: KeyframeAnimationOptions) => calls.push({ frames, timing }),
+    };
+    return { el, cancelled, calls };
+  };
+  const hop = MOTION_FRAMES.hop;
+
+  it('没有在放的:照原样放', () => {
+    const { el, cancelled, calls } = fakeLayer(0);
+    startMotion(el, hop, () => 'matrix(1, 0, 0, 1, 0, -20)');
+    expect(cancelled).toEqual([]);
+    expect(calls).toEqual([{ frames: hop.frames, timing: hop.timing }]);
+  });
+
+  it('还在放:停掉旧的,第一帧换成眼下的位置,其余照旧', () => {
+    const { el, cancelled, calls } = fakeLayer(2);
+    startMotion(el, hop, () => 'matrix(1, 0, 0, 1, 0, -20)');
+    expect(cancelled).toEqual([0, 1]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].frames[0]).toEqual({ transform: 'matrix(1, 0, 0, 1, 0, -20)' });
+    expect(calls[0].frames.slice(1)).toEqual(hop.frames.slice(1));
+    expect(calls[0].timing).toBe(hop.timing);
+  });
+
+  it('还没挂上:什么也不做', () => {
+    expect(() => startMotion(null, hop)).not.toThrow();
   });
 });

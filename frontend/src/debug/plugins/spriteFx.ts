@@ -201,3 +201,30 @@ export function fxSwapsInstantly(
 export function motionPlaying(el: { getAnimations: () => { playState: AnimationPlayState }[] } | null): boolean {
   return Boolean(el?.getAnimations().some((a) => a.playState === 'running'));
 }
+
+/** 立绘外面那层(.vn-sprite-fx)在 startMotion 里要用到的几样 */
+export interface MotionTarget {
+  getAnimations: () => { cancel: () => void }[];
+  animate: (frames: Keyframe[], timing: KeyframeAnimationOptions) => unknown;
+}
+
+/**
+ * 在立绘外面那层上放一个动作(VNScreen 的 SpriteLayer 用)。
+ * 上一个动作还没放完(读得快、自动播放、同一句表情后来才定下来):从它眼下停在的位置接着放、把旧的停掉 ——
+ * 不然新动作第一帧是原位,立绘在半空一下掉回去再跳;新的放完以后,旧的剩下那截还会冒出来
+ */
+export function startMotion(
+  el: MotionTarget | null,
+  motion: { frames: Keyframe[]; timing: KeyframeAnimationOptions },
+  transformNow: (el: MotionTarget) => string = (e) => getComputedStyle(e as unknown as Element).transform,
+): void {
+  if (!el) return;
+  const running = el.getAnimations();
+  if (!running.length) {
+    el.animate(motion.frames, motion.timing);
+    return;
+  }
+  const from = transformNow(el) || 'none';
+  for (const a of running) a.cancel();
+  el.animate([{ transform: from }, ...motion.frames.slice(1)], motion.timing);
+}

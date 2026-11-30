@@ -56,7 +56,7 @@ import { parseBilingual } from '../plugins/lang';
 import { manualEmotions, manualOf } from '../plugins/manualMarks';
 import { cgFrameFromPairs, missingCell, voiceRowFromPairs } from '../plugins/pairings';
 import { bubbleStyle, facesByCanvas, spriteStyle, type SpriteStage } from '../plugins/spriteLayout';
-import { fxStep, fxSwapsInstantly, motionPlaying, MOTION_FRAMES, normalizeEffect, playFxSound, preloadSfx, soundFile } from '../plugins/spriteFx';
+import { fxStep, fxSwapsInstantly, motionPlaying, MOTION_FRAMES, normalizeEffect, playFxSound, preloadSfx, soundFile, startMotion } from '../plugins/spriteFx';
 import { SpriteBubble } from './SpriteBubble';
 import { playTypeSound, preloadTypeSound } from './typeSound';
 import {
@@ -121,7 +121,7 @@ import {
   useStackedLayersCtl,
   type StackLayer,
 } from './stackedLayers';
-import { imageRatio, isSettled, loadImage, useAssetGate, useSettledView, type GateItem } from './assetGate';
+import { decodeImage, imageRatio, isSettled, loadImage, useAssetGate, useSettledView, type GateItem } from './assetGate';
 import type { FormsState, VnIllustrationContext, VnIllustrations } from '../plugins/cartridges';
 import { DEFAULT_SWITCHES, type PluginSwitches } from '../plugins/switches';
 import { formButton } from '../plugins/forms';
@@ -508,7 +508,7 @@ function SpriteLayer({
     playFxSound(fx.effect.sound, fxVolume);
     // 动作用 Web Animations 直接播:连着两次同一个动作也会重来,图也不用重新挂一遍
     const motion = fx.effect.motion ? MOTION_FRAMES[fx.effect.motion] : undefined;
-    if (motion && !reduceMotion) fxRef.current?.animate(motion.frames, motion.timing);
+    if (motion && !reduceMotion) startMotion(fxRef.current, motion);
   }, [fx, cur, fxVolume, covered, reduceMotion, settle]);
   // 上一张的动作还没放完就又换了(读得快、自动播放):这次也直接换上,规则见 spriteFx.ts 的 motionPlaying
   useEffect(() => {
@@ -992,7 +992,8 @@ export function VNScreen({
     const matched = sprites.find((s) => s.label === label) ?? sprites[0] ?? null;
     if (matched) {
       return {
-        key: matched.id + (matched.has_image ? `:${matched.image_version}` : ''),
+        // 按图的内容认:只改了名字 / 特效(updated_at 变了)不算换图,不再淡入一次
+        key: matched.id + (matched.has_image ? `:${matched.image_sha ?? matched.image_version}` : ''),
         src: spriteImageUrl(matched),
         label: matched.label,
         style: spriteStyle(faces.get(matched.id) ?? null, spriteLayout, spriteStage),
@@ -1169,6 +1170,12 @@ export function VNScreen({
     });
   }, [bgView.src, spriteView.src, cgView.src, timeline, beats, beatIndex, line, lines.length, between.next, sprites, sceneAssets, title, cards, currentCardId, packId, switches.sprite, switches.bg, switches.cg]);
   const gate = useAssetGate(`${currentCardId ?? ''}|${packId ?? ''}`, assetsReady && !loading, gateItems.must, gateItems.nice);
+  // 眼下和接下来几句要换上的表情先解码好(只这几张,不解整包):翻到那句时直接淡入,不用等现解(assetGate.ts 的 decodeImage)
+  const aheadSprites = gateItems.must.filter((i) => i.kind === '立绘').map((i) => i.src).join('\n');
+  useEffect(() => {
+    if (!gate.ready || !aheadSprites) return;
+    for (const s of aheadSprites.split('\n')) void decodeImage(s);
+  }, [gate.ready, aheadSprites]);
   // 等待页:没到齐 180ms 以后才露(有缓存时不闪),露了至少停 0.7 秒(一闪而过像出错)
   const gateVeil = useLoadingVeil(!gate.ready);
   // 刚打开、刚换了角色:等待页撤下之前先黑着,封面也先不挂 —— 它的入场动画要让人看见;
