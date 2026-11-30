@@ -2077,7 +2077,7 @@
     height: 16px;
     margin: 0 2px;
   }
-  /* 「返回标题」:右上角,压在图上的淡白字(设计稿 .pf-ghostbtn) */
+  /* 「返回标题」:右上角,和左上「‹ 返回游戏」同一种按钮(11-07 用户:一行淡白字找不到) */
   .vn-nav.minor {
     position: absolute;
     z-index: 3;
@@ -2085,18 +2085,26 @@
     right: 12px;
     height: 40px;
     margin-top: 3px;
-    padding: 0 12px;
+    padding: 0 14px;
     align-items: center;
     border-radius: var(--av-r-btn);
-    color: rgba(255, 255, 255, 0.92);
-  }
-  .vn-nav.minor:hover {
-    background: rgba(255, 255, 255, 0.14);
+    background: rgba(16, 17, 28, 0.46);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24);
     color: #fff;
   }
+  .vn-nav.minor:hover {
+    background: rgba(16, 17, 28, 0.62);
+    color: #fff;
+  }
+  .vn-menu.is-glass .vn-nav.minor {
+    background: var(--gl-btn, var(--gl-solid));
+    box-shadow: inset 0 0 0 1px var(--av-hair);
+    color: var(--av-ink);
+  }
   .vn-nav.minor .vn-nav-zh {
-    font: 400 13.5px/1 var(--av-sans);
+    font: 500 14px/1 var(--av-sans);
     letter-spacing: 0.06em;
+    padding-left: 0;
   }
   .vn-nav.minor .vn-nav-en {
     display: none;
