@@ -11,6 +11,7 @@ export const ENGINE_NAME: Record<TtsApiType, string> = {
   gpt_sovits: 'GPT-SoVITS',
   indextts: 'IndexTTS-2.5',
   fish: 'Fish Audio',
+  minimax: 'MiniMax',
   openai: '中转站',
 };
 

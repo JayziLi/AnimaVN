@@ -8,6 +8,8 @@ import {
   formError,
   formFrom,
   hasPlugin,
+  hasVoiceRows,
+  isCloud,
   clearSecrets,
   isDirty,
   modelCountText,
@@ -15,9 +17,12 @@ import {
   rowsDirty,
   rowsError,
   rowsFrom,
+  rowVoiceName,
   routeText,
   sortModels,
   updateBody,
+  voiceCountText,
+  voiceLabel,
   voicesOn,
   withType,
   type VoiceRow,
@@ -101,7 +106,7 @@ describe('form', () => {
 
 describe('fish and relay', () => {
   it('has the type order and which types take a plugin', () => {
-    expect(TYPE_ORDER.map((t) => TYPE_LABEL[t])).toEqual(['GPT-SoVITS', 'Fish Audio', 'IndexTTS-2.5', 'OpenAI 兼容']);
+    expect(TYPE_ORDER.map((t) => TYPE_LABEL[t])).toEqual(['GPT-SoVITS', 'Fish Audio', 'MiniMax', 'IndexTTS-2.5', 'OpenAI 兼容']);
     expect([hasPlugin('gpt_sovits'), hasPlugin('indextts'), hasPlugin('fish'), hasPlugin('openai')]).toEqual([true, true, false, false]);
   });
   it('fish may leave the address empty; relay may borrow it', () => {
@@ -173,5 +178,41 @@ describe('fish and relay', () => {
     expect(rowsError([{ id: 'a', name: ' ', lang: 'zh' }])).toBe('音色名不能空,不要的音色点右边的 × 删掉');
     expect(rowsError([{ id: null, name: 'Nova', lang: 'zh' }, { id: 'b', name: 'nova', lang: 'ja' }])).toBe('音色「nova」重复了');
     expect(rowsError([{ id: null, name: '', lang: 'zh' }])).toBeNull();
+  });
+});
+
+describe('minimax', () => {
+  const options = [
+    { id: 'female-shaonv', name: '少女音色' },
+    { id: 'Japanese_DecisivePrincess', name: 'Decisive Princess' },
+  ];
+  it('is a cloud type with voice rows and no plugin', () => {
+    expect([isCloud('minimax'), hasVoiceRows('minimax'), hasPlugin('minimax')]).toEqual([true, true, false]);
+    expect([hasVoiceRows('openai'), hasVoiceRows('fish'), hasVoiceRows('gpt_sovits')]).toEqual([true, false, false]);
+  });
+  it('may leave the address empty and defaults the model', () => {
+    const f = { ...newForm('minimax'), name: 'm' };
+    expect(formError(f)).toBeNull();
+    expect(f.model).toBe('speech-2.8-hd');
+    expect(createBody({ ...f, api_key: ' sk-x ' })).toEqual({ name: 'm', api_type: 'minimax', base_url: '', model: 'speech-2.8-hd', api_key: 'sk-x' });
+  });
+  it('shows how many voices the key can use', () => {
+    expect(voiceCountText(303)).toBe('303 个音色');
+    expect(voiceCountText(undefined)).toBeNull();
+  });
+  it('names a new voice after the list entry, falling back to the id', () => {
+    expect(voiceLabel(options, ' female-shaonv ')).toBe('少女音色');
+    expect(voiceLabel(null, 'female-shaonv')).toBeUndefined();
+    expect(rowVoiceName({ name: ' female-shaonv ' }, options)).toBe('少女音色');
+    expect(rowVoiceName({ name: ' my-clone ' }, options)).toBe('my-clone');
+    expect(rowVoiceName({ name: 'alloy' }, null)).toBe('alloy');
+  });
+  it('keeps the library name beside the voice id', () => {
+    const rows = rowsFrom([
+      { id: 'a', name: '少女音色', text_lang: 'zh', params: { voice: 'female-shaonv' } },
+      { id: 'b', name: 'alloy', text_lang: 'zh', params: { voice: 'alloy' } },
+    ]);
+    expect(rows[0]).toMatchObject({ name: 'female-shaonv', label: '少女音色' });
+    expect(rows[1].label).toBeUndefined();
   });
 });

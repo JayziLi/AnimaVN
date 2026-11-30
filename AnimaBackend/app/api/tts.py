@@ -32,6 +32,7 @@ from app.schemas import (
     TtsModelsPreviewIn,
     TtsSpeakIn,
     TtsTestOut,
+    TtsVoicesOut,
     TtsTimingOut,
     TtsWarmupIn,
     VoiceTuning,
@@ -41,6 +42,8 @@ from app.tts import delivery
 from app.tts import files as voice_files
 from app.tts.base import TTSEngine, TTSError, VoiceSpec
 from app.tts.indextts import emo_mode
+from app.tts.minimax import OFFICIAL as MINIMAX_OFFICIAL
+from app.tts.minimax import MiniMaxEngine, emotion_for
 from app.tts.openai_speech import OpenAiSpeechEngine
 from app.tts.registry import api_key_of, emo_alpha_of, engine_for, forget_engine, model_of
 
@@ -78,6 +81,13 @@ def _clean_url(raw: str, api_type: str = "gpt_sovits") -> str:
     url = raw.strip().rstrip("/")
     if api_type == "fish" and not url:
         return FISH_OFFICIAL
+    if api_type == "minimax":
+        if not url:
+            return MINIMAX_OFFICIAL
+        # 粘了带接口名的地址(…/v1、…/v1/t2a_v2)也认
+        for tail in ("/t2a_v2", "/get_voice", "/v1"):
+            if url.endswith(tail):
+                url = url[: -len(tail)].rstrip("/")
     if not _URL.match(url):
         raise HTTPException(400, "地址要以 http:// 或 https:// 开头,比如 http://127.0.0.1:9880")
     if api_type == "openai":
@@ -240,6 +250,8 @@ async def test_connection(conn_id: str, db: Session = Depends(get_db)):
         return TtsTestOut(ms=out.ms, route="same", model_count=getattr(engine, "last_model_count", None))
     if conn.api_type == "fish":
         return TtsTestOut(ms=out.ms, route="same")
+    if conn.api_type == "minimax":
+        return TtsTestOut(ms=out.ms, route="same", voice_count=getattr(engine, "last_voice_count", None))
     if conn.api_type in ("gpt_sovits", "indextts"):
         try:
             r = await delivery.route_of(conn, fresh=True)
@@ -278,6 +290,20 @@ async def connection_models(conn_id: str, db: Session = Depends(get_db)):
     engine = _engine(conn)
     assert isinstance(engine, OpenAiSpeechEngine)
     return await _list_models(engine)
+
+
+@router.post("/connections/{conn_id}/voices", response_model=TtsVoicesOut)
+async def connection_voices(conn_id: str, db: Session = Depends(get_db)):
+    """MiniMax:这把 key 能用的音色(系统自带的 + 账号里克隆的),连接页的下拉用"""
+    conn = _load_conn(conn_id, db)
+    if conn.api_type != "minimax":
+        raise HTTPException(400, "只有 MiniMax 能列音色")
+    engine = _engine(conn)
+    assert isinstance(engine, MiniMaxEngine)
+    try:
+        return TtsVoicesOut(voices=await engine.list_voices())
+    except TTSError as e:
+        raise HTTPException(e.status, e.message) from e
 
 
 # ── 合成 ──────────────────────────────────────────────
@@ -459,7 +485,8 @@ def _openai_spec(profile: VoiceProfile, row: VoiceEmotion | None) -> tuple[Voice
     return spec, "", "none"
 
 
-_SPEC_BUILDERS = {"indextts": _indextts_spec, "fish": _fish_spec, "openai": _openai_spec}
+# MiniMax 和中转站一样只有音色名;它的情绪是请求里的一个词,在 _voice_for 里按立绘表情名补上
+_SPEC_BUILDERS = {"indextts": _indextts_spec, "fish": _fish_spec, "openai": _openai_spec, "minimax": _openai_spec}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -501,6 +528,14 @@ def _voice_for(
         if tuning.seed is not None:
             params["seed"] = tuning.seed
         spec = dataclasses.replace(spec, speed=tuning.speed, text_lang=tuning.text_lang, params=params)
+    if conn.api_type == "minimax":
+        # 认得的表情换成 MiniMax 的情绪词;平静、不认得的不带,让它按文字自己念
+        word = emotion_for(emotion)
+        params = {k: v for k, v in spec.params.items() if k != "emotion"}
+        if word:
+            spec, label, mode = dataclasses.replace(spec, params={**params, "emotion": word}), (emotion or "").strip(), "style"
+        else:
+            spec, label, mode = dataclasses.replace(spec, params=params), "", "none"
     return VoiceChoice(conn, profile, spec, label, mode, pick)
 
 
@@ -512,7 +547,7 @@ def _audio(data: bytes, mime: str, cache: str, emotion: str, mode: str) -> Respo
             "X-TTS-Cache": cache,
             # 响应头只能是 latin-1,中文情绪名要编码
             "X-TTS-Emotion": quote(emotion),
-            # 这句的情绪从哪来:ref = 参考音频,vector = 向量,none = 不控制
+            # 这句的情绪从哪来:ref = 参考音频,vector = 向量,style = 情绪词(MiniMax),none = 不控制
             "X-TTS-Emo-Mode": mode,
             "Cache-Control": "no-store",
         },
@@ -558,7 +593,7 @@ def register_splicer(splicer: Splicer | None) -> None:
 
 def _splice_plan(wanted: bool, text: str, v: VoiceChoice, db: Session) -> SplicePlan | None:
     """请求要了拼接、有卡带登记了拼接器、它也说这句拼,才拼"""
-    if not wanted or _splicer is None or v.conn.api_type == "openai":
+    if not wanted or _splicer is None or v.conn.api_type in ("openai", "minimax"):
         return None
     return _splicer(text, v, db)
 

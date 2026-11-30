@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { debugApi, type DebugConnection, type TtsApiType } from '../../../lib/api';
+import { debugApi, type DebugConnection, type TtsApiType, type TtsVoiceOption } from '../../../lib/api';
 import { groupVoices } from '../../../plugins/voice';
 import type { VoicePluginState } from '../../../plugins/useVoicePlugin';
 import { audioBus } from '../../../vn/audioBus';
@@ -22,6 +22,7 @@ import type { TtsTest } from '../globalStatus';
 import {
   DEFAULT_TEST_TEXT,
   FISH_MODELS,
+  MINIMAX_MODELS,
   OPENAI_VOICES,
   PAIR_CODE_TIP,
   TEST_IDLE,
@@ -34,6 +35,7 @@ import {
   formError,
   formFrom,
   hasPlugin,
+  hasVoiceRows,
   isDirty,
   keyPlaceholder,
   modelCountText,
@@ -43,9 +45,11 @@ import {
   rowsDirty,
   rowsError,
   rowsFrom,
+  rowVoiceName,
   routeText,
   sortModels,
   updateBody,
+  voiceCountText,
   voicesOn,
   withType,
   type TtsForm,
@@ -114,6 +118,9 @@ export function TtsServiceGame({
   const [focusRow, setFocusRow] = useState<number | null>(null);
   const [models, setModels] = useState<string[] | null>(null);
   const [modelsBusy, setModelsBusy] = useState(false);
+  // MiniMax 的音色列表(系统自带的 + 账号里克隆的):点「拉音色列表」才问
+  const [voiceOptions, setVoiceOptions] = useState<TtsVoiceOption[] | null>(null);
+  const [voicesBusy, setVoicesBusy] = useState(false);
   const [bringOpen, setBringOpen] = useState(false);
   const [llm, setLlm] = useState<DebugConnection[] | null>(null);
   const [nameTouched, setNameTouched] = useState(false);
@@ -126,6 +133,7 @@ export function TtsServiceGame({
     setView('ping');
     setSpoke(null);
     setModels(null);
+    setVoiceOptions(null);
     setBringOpen(false);
     setNameTouched(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -138,9 +146,12 @@ export function TtsServiceGame({
   const [deleteArmed, setDeleteArmed] = useState(false);
 
   const isRelay = form.api_type === 'openai';
+  const isMini = form.api_type === 'minimax';
+  // 一行一个音色的两种:中转站、MiniMax
+  const hasRows = hasVoiceRows(form.api_type);
   const dirty =
     (isDirty(form, selected) && !(isNew && connections.length === 0 && JSON.stringify(form) === JSON.stringify(newForm()))) ||
-    (isRelay && rowsDirty(savedRows, rows));
+    (hasRows && rowsDirty(savedRows, rows));
   const used = selected?.profile_count ?? 0;
   const patch = (p: Partial<TtsForm>) => setForm((f) => ({ ...f, ...p }));
   const isGsv = form.api_type === 'gpt_sovits';
@@ -185,6 +196,18 @@ export function TtsServiceGame({
       setModelsBusy(false);
     }
   };
+  const refreshVoices = async () => {
+    if (!selected) return;
+    setVoicesBusy(true);
+    try {
+      setVoiceOptions(await debugApi.listTtsVoices(selected.id));
+    } catch (e) {
+      setVoiceOptions(null);
+      notify('error', errText(e));
+    } finally {
+      setVoicesBusy(false);
+    }
+  };
   const clearPair = async () => {
     if (!selected) return;
     await run('清除中', async () => {
@@ -216,13 +239,13 @@ export function TtsServiceGame({
   };
 
   const save = async () => {
-    const bad = formError(form) ?? (isRelay ? rowsError(rows) : null);
+    const bad = formError(form) ?? (hasRows ? rowsError(rows) : null);
     if (bad) {
       notify('error', bad);
       return;
     }
     const body = selected && !isNew ? updateBody(form, selected) : null;
-    const diff = isRelay ? diffVoiceRows(savedRows, rows) : { create: [], update: [], remove: [] };
+    const diff = hasRows ? diffVoiceRows(savedRows, rows) : { create: [], update: [], remove: [] };
     const voiceOps = diff.create.length + diff.update.length + diff.remove.length > 0;
     if (body && Object.keys(body).length === 0 && !voiceOps) return;
     let madeId: string | null = null;
@@ -235,15 +258,18 @@ export function TtsServiceGame({
         await debugApi.updateTtsConnection(selected.id, body);
       }
       if (!id) return;
-      // 音色就是声音:声音名 = 音色名
+      // 音色就是声音:声音名 = 音色名(MiniMax 用列表里的名字,比如「少女音色」)
       for (const vid of diff.remove) await debugApi.deleteVoice(vid);
       for (const r of diff.update) {
         const name = r.name.trim();
-        await debugApi.updateVoice(r.id as string, { name, text_lang: r.lang, params: { ...r.params, voice: name } });
+        const was = savedRows.find((s) => s.id === r.id);
+        // 只改了念哪种文字:名字不动(可能是自己改过的)
+        const title = was && was.name.trim() === name ? (r.label ?? name) : rowVoiceName(r, voiceOptions);
+        await debugApi.updateVoice(r.id as string, { name: title, text_lang: r.lang, params: { ...r.params, voice: name } });
       }
       for (const r of diff.create) {
         const name = r.name.trim();
-        await debugApi.createVoice({ name, connection_id: id, text_lang: r.lang, params: { voice: name } });
+        await debugApi.createVoice({ name: rowVoiceName(r, voiceOptions), connection_id: id, text_lang: r.lang, params: { voice: name } });
       }
     });
     if (ok && madeId) {
@@ -328,7 +354,12 @@ export function TtsServiceGame({
       );
     if (pinged && pinged.ok) {
       const route = routeText(pinged, !!selected && hasPlugin(selected.api_type));
-      const count = selected?.api_type === 'openai' ? modelCountText(pinged.model_count) : null;
+      const count =
+        selected?.api_type === 'openai'
+          ? modelCountText(pinged.model_count)
+          : selected?.api_type === 'minimax'
+            ? voiceCountText(pinged.voice_count)
+            : null;
       return (
         <div className="vn-cn-res ok" role="status">
           <b>✓ 通了</b>
@@ -496,7 +527,15 @@ export function TtsServiceGame({
               className="text-input mono"
               value={form.base_url}
               onChange={(e) => patch({ base_url: e.target.value })}
-              placeholder={isFish ? '留空 = 官方 https://api.fish.audio' : isRelay ? 'https://你的中转站/v1' : undefined}
+              placeholder={
+                isFish
+                  ? '留空 = 官方 https://api.fish.audio'
+                  : isMini
+                    ? '留空 = 国内站 https://api.minimaxi.com(国际站填 https://api.minimax.io)'
+                    : isRelay
+                      ? 'https://你的中转站/v1'
+                      : undefined
+              }
               spellCheck={false}
             />
           </Field>
@@ -548,7 +587,7 @@ export function TtsServiceGame({
               </span>
             </Field>
           )}
-          {(isFish || isRelay) && (
+          {(isFish || isRelay || isMini) && (
             <Field
               label="API Key"
               span
@@ -576,23 +615,36 @@ export function TtsServiceGame({
               </select>
             </Field>
           )}
-          {isRelay && (
+          {isMini && (
+            <Field label="模型">
+              <select className="select mono" value={form.model} onChange={(e) => patch({ model: e.target.value })}>
+                {[...new Set([...MINIMAX_MODELS, form.model])].map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+          {hasRows && (
             <>
-              <Field label="模型名" span>
-                <span className="vn-cn-inrow">
-                  <input
-                    className="text-input mono"
-                    value={form.model}
-                    onChange={(e) => patch({ model: e.target.value })}
-                    placeholder="例:tts-1 / gpt-4o-mini-tts"
-                    spellCheck={false}
-                  />
-                  <PaperButton sm onClick={() => void refreshModels()} disabled={modelsBusy || !idle}>
-                    {modelsBusy ? '刷新中…' : '刷新列表'}
-                  </PaperButton>
-                </span>
-              </Field>
-              {models && models.length > 0 && (
+              {isRelay && (
+                <Field label="模型名" span>
+                  <span className="vn-cn-inrow">
+                    <input
+                      className="text-input mono"
+                      value={form.model}
+                      onChange={(e) => patch({ model: e.target.value })}
+                      placeholder="例:tts-1 / gpt-4o-mini-tts"
+                      spellCheck={false}
+                    />
+                    <PaperButton sm onClick={() => void refreshModels()} disabled={modelsBusy || !idle}>
+                      {modelsBusy ? '刷新中…' : '刷新列表'}
+                    </PaperButton>
+                  </span>
+                </Field>
+              )}
+              {isRelay && models && models.length > 0 && (
                 <Field label={`可用模型 · ${models.length} 个`} tip="从这家站拉到的模型,语音模型排在前面。选中就填进模型名。" span>
                   <select className="select mono" value="" onChange={(e) => e.target.value && patch({ model: e.target.value })}>
                     <option value="">从列表选择…</option>
@@ -637,10 +689,14 @@ export function TtsServiceGame({
                         value={r.name}
                         onChange={(e) => setRow(i, { name: e.target.value })}
                         onFocus={() => setFocusRow(i)}
-                        placeholder="音色名"
+                        placeholder={isMini ? '音色 ID,比如 female-shaonv' : '音色名'}
                         aria-label="音色名"
+                        list={isMini && voiceOptions ? 'vn-ts-mm-voices' : undefined}
                         spellCheck={false}
                       />
+                      {isMini && (voiceOptions?.find((o) => o.id === r.name.trim())?.name ?? r.label) && (
+                        <span className="vn-ts-vname">{voiceOptions?.find((o) => o.id === r.name.trim())?.name ?? r.label}</span>
+                      )}
                       <span className="vn-ts-seg" role="group" aria-label="念哪种文字">
                         <button type="button" aria-pressed={r.lang === 'zh'} onClick={() => setRow(i, { lang: 'zh' })}>
                           中文
@@ -663,7 +719,16 @@ export function TtsServiceGame({
                       </button>
                     </div>
                   ))}
-                  {focusRow !== null && rows[focusRow] && (
+                  {isMini && voiceOptions && (
+                    <datalist id="vn-ts-mm-voices">
+                      {voiceOptions.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.group === 'cloned' ? `我的音色 · ${o.name}` : o.name}
+                        </option>
+                      ))}
+                    </datalist>
+                  )}
+                  {isRelay && focusRow !== null && rows[focusRow] && (
                     <div className="vn-ts-chips">
                       {OPENAI_VOICES.map((v) => (
                         <button key={v} type="button" onClick={() => setRow(focusRow, { name: v })}>
@@ -672,7 +737,7 @@ export function TtsServiceGame({
                       ))}
                     </div>
                   )}
-                  <div>
+                  <div className={isMini ? 'vn-ts-vbtns' : undefined}>
                     <PaperButton
                       sm
                       onClick={() => {
@@ -682,6 +747,13 @@ export function TtsServiceGame({
                     >
                       + 加音色
                     </PaperButton>
+                    {isMini && (
+                      <span title={isNew ? '先保存这条连接,再拉音色列表' : undefined}>
+                        <PaperButton sm onClick={() => void refreshVoices()} disabled={isNew || voicesBusy || !idle}>
+                          {voicesBusy ? '读取中…' : voiceOptions ? `已拉到 ${voiceOptions.length} 个 · 重新拉` : '拉音色列表'}
+                        </PaperButton>
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -689,7 +761,7 @@ export function TtsServiceGame({
           )}
         </div>
 
-        {!isNew && !isRelay && (
+        {!isNew && !hasRows && (
           <div className="vn-ts-voices">
             <div className="vn-cn-lh">
               <span className="vn-cn-zh">声音 · {onThis.length} 个</span>

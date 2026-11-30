@@ -1,6 +1,6 @@
 # 接入语音
 
-不接语音也能玩，只是角色不出声。想让角色念台词，要先接一个语音服务：有 NVIDIA 显卡就用 GPT-SoVITS，没有就用 Fish Audio 或者中转站。
+不接语音也能玩，只是角色不出声。想让角色念台词，要先接一个语音服务：有 NVIDIA 显卡就用 GPT-SoVITS，没有就用 Fish Audio、MiniMax 或者中转站。
 
 ## 要准备
 
@@ -15,11 +15,13 @@
 
 用 Fish Audio：一个 API Key，和上面那样的原声（不用模型）。
 
+用 MiniMax：一个 API Key，音色从它现成的里面挑，不用模型和原声。
+
 用中转站：地址、API Key 和音色名，不用模型和原声。
 
 ## 第 1 步：装好 GPT-SoVITS
 
-用 Fish Audio 或中转站的，跳到第 2 步。
+用 Fish Audio、MiniMax 或中转站的，跳到第 2 步。
 
 1. 到 [GPT-SoVITS 的 Releases](https://github.com/RVC-Boss/GPT-SoVITS/releases) 下载 Windows 整合包。RTX 50 系显卡选名字带 `nvidia50` 的那个
 2. 解压到路径里没有中文和空格的地方，比如 `D:\GPT-SoVITS`
@@ -35,12 +37,13 @@
 1. 填名称，「类型」选你用的服务
    - GPT-SoVITS：地址不用改，配对码空着
    - Fish Audio：地址留空，填 API Key
+   - MiniMax：地址留空（国际站的 key 填 `https://api.minimax.io`），填 API Key，点「保存」。再点「拉音色列表」，点「+ 加音色」，在框里打字搜音色，选好后再保存一次
    - OpenAI 兼容（中转站）：填地址和 API Key，点「刷新列表」选模型，再点「+ 加音色」填音色名
 2. 点「保存」，再点右边的「连接」。显示「通了」就接上了
 
 ## 第 3 步：导入角色的声音
 
-中转站的音色上一步已经加好了，跳到第 4 步。
+MiniMax 和中转站的音色上一步已经加好了，跳到第 4 步。
 
 游戏里按 Esc → 素材，点上面的「声音」。
 

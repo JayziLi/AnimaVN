@@ -580,7 +580,7 @@ class CardPrefOut(BaseModel):
 
 # ── 语音插件 ──────────────────────────────────────────────
 
-TtsApiType = Literal["gpt_sovits", "indextts", "fish", "openai"]
+TtsApiType = Literal["gpt_sovits", "indextts", "fish", "minimax", "openai"]
 
 
 class TtsConnectionIn(BaseModel):
@@ -628,6 +628,18 @@ class TtsModelsOut(BaseModel):
     models: list[str]
 
 
+class TtsVoiceOptionOut(BaseModel):
+    """服务那边现成的一个音色:id 是发请求用的,name 给人看,group = system 自带 / cloned 这个账号自己的"""
+
+    id: str
+    name: str
+    group: str
+
+
+class TtsVoicesOut(BaseModel):
+    voices: list[TtsVoiceOptionOut]
+
+
 class TtsConnectionOut(BaseModel):
     id: str
     name: str
@@ -658,6 +670,8 @@ class TtsTestOut(BaseModel):
     pair_ok: bool = False
     # 中转站:列出了几个模型
     model_count: int | None = None
+    # MiniMax:这把 key 能用几个音色
+    voice_count: int | None = None
 
 
 class VoiceEmotionIn(BaseModel):
@@ -715,7 +729,7 @@ class VoiceParams(BaseModel):
     parallel_infer: bool | None = None
     # IndexTTS
     emo_alpha: float | None = Field(default=None, ge=0, le=1)
-    # 中转站:音色名
+    # 中转站、MiniMax:音色名(MiniMax 是 voice_id)
     voice: str | None = Field(default=None, max_length=120)
 
 

@@ -456,7 +456,7 @@ class ImportContext:
                 raise HTTPException(400, "选的语音服务不在了")
         else:
             # 一条能用的都没有时挂第一条能放文件的(中转站只认音色名,挂不上)
-            chosen = next((t for t in targets if t["best"]), None) or next((t for t in targets if t["api_type"] != "openai"), None)
+            chosen = next((t for t in targets if t["best"]), None) or next((t for t in targets if t["api_type"] not in bundle_restore.NAME_ONLY), None)
         # 自己选了个用不了的才拒绝;一条能用的都没有时照常导,挂第一条(文件先存着,以后在声音编辑器里换)
         if opts.get("connection_id") and chosen is not None and not chosen["usable"]:
             raise HTTPException(400, f"声音「{g.name}」挂不到语音服务「{chosen['name']}」:{chosen['reason']}")

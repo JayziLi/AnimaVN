@@ -97,7 +97,7 @@ export function settingPatch(
   return patch;
 }
 
-/** 中转站声音的音色名(存在 params.voice,其余参数原样带着);没变、清空了是 null */
+/** 中转站、MiniMax 声音的音色名(存在 params.voice,其余参数原样带着);没变、清空了是 null */
 export function voiceNamePatch(profile: Pick<VoiceProfile, 'params'>, raw: string): VoiceProfilePatch | null {
   const value = raw.trim();
   if (!value || value === profile.params?.voice) return null;
@@ -129,7 +129,7 @@ export function missingSettings(
 ): string[] {
   // Fish 没有权重;中转站只要音色名
   if (kind === 'fish') return [];
-  if (kind === 'openai') return profile.params?.voice?.trim() ? [] : ['音色名'];
+  if (kind === 'openai' || kind === 'minimax') return profile.params?.voice?.trim() ? [] : ['音色名'];
   if (isIndex) return profile.ref_path.trim() ? [] : ['音色参考'];
   return [
     ...(profile.gpt_weights.trim() ? [] : ['GPT 权重']),
@@ -186,7 +186,7 @@ export function settingsSummary(
     return { text: missing.length > 0 ? `${head} · ${lacking(missing)}` : head, warn: true };
   }
   if (kind === 'fish') return { text: head, warn: false };
-  if (kind === 'openai') return { text: [head, profile.params?.voice ?? ''].join(' · '), warn: false };
+  if (kind === 'openai' || kind === 'minimax') return { text: [head, profile.params?.voice ?? ''].join(' · '), warn: false };
   const files = isIndex
     ? [shownName(profile.ref_path)]
     : [shownName(profile.gpt_weights, profile.gpt_name), shownName(profile.sovits_weights, profile.sovits_name)];
@@ -202,7 +202,7 @@ export function benchBlocker(
 ): string | null {
   const missing = missingSettings(profile, isIndex, kind);
   if (missing.length > 0) return `「${profile.name}」${lacking(missing)},念不了 · 在上面「声音设置」里填`;
-  if (!isIndex && kind !== 'openai' && profile.emotions.length === 0) {
+  if (!isIndex && kind !== 'openai' && kind !== 'minimax' && profile.emotions.length === 0) {
     return `「${profile.name}」还没有参考音频,念不了 · 在下面「新增情绪」贴一段参考音频的路径`;
   }
   return null;

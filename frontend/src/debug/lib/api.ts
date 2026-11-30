@@ -463,7 +463,7 @@ export interface DebugPersona {
 }
 
 function parseEmoMode(v: string | null): EmoMode {
-  return v === 'vector' || v === 'none' ? v : 'ref';
+  return v === 'vector' || v === 'none' || v === 'style' ? v : 'ref';
 }
 
 export const debugApi = {
@@ -1156,7 +1156,13 @@ export const debugApi = {
       pair_ok?: boolean;
       /** 中转站:列出了几个模型 */
       model_count?: number | null;
+      /** MiniMax:这把 key 能用几个音色 */
+      voice_count?: number | null;
     }>(`/api/tts/connections/${id}/test`, { method: 'POST' }),
+
+  /** MiniMax 已保存的连接:拉这把 key 能用的音色(系统自带的 + 账号里克隆的) */
+  listTtsVoices: (id: string) =>
+    request<{ voices: TtsVoiceOption[] }>(`/api/tts/connections/${id}/voices`, { method: 'POST' }).then((r) => r.voices),
 
   /** 中转站已保存的连接:拉可用模型 */
   listTtsModels: (id: string) =>
@@ -1685,7 +1691,14 @@ export function sceneThumbUrl(a: SceneAsset, w: number): string | null {
 
 // ---- 语音插件 ----
 
-export type TtsApiType = 'gpt_sovits' | 'indextts' | 'fish' | 'openai';
+export type TtsApiType = 'gpt_sovits' | 'indextts' | 'fish' | 'minimax' | 'openai';
+
+/** 语音服务那边现成的一个音色:id 发请求用,name 给人看 */
+export interface TtsVoiceOption {
+  id: string;
+  name: string;
+  group: 'system' | 'cloned' | string;
+}
 
 export interface TtsConnection {
   id: string;
@@ -1752,7 +1765,7 @@ export interface VoiceParams {
   parallel_infer?: boolean;
   /** IndexTTS */
   emo_alpha?: number;
-  /** 中转站:音色名 */
+  /** 中转站、MiniMax:音色名(MiniMax 是 voice_id) */
   voice?: string;
 }
 
@@ -1836,8 +1849,8 @@ export interface SpeakRequest {
   sfx?: boolean;
 }
 
-/** 这句的情绪从哪来:ref = 参考音频,vector = 向量,none = 沿用音色参考的语气 */
-export type EmoMode = 'ref' | 'vector' | 'none';
+/** 这句的情绪从哪来:ref = 参考音频,vector = 向量,style = 情绪词(MiniMax),none = 沿用音色参考的语气 */
+export type EmoMode = 'ref' | 'vector' | 'style' | 'none';
 
 export interface SpeakResult {
   audio: ArrayBuffer;

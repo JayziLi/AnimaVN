@@ -27,9 +27,9 @@ from app.tts.http import is_local, make_tts_client, transport_error
 T = TypeVar("T")
 
 BLOB = "blob:"
-SERVICES = {"gpt_sovits": "GPT-SoVITS", "indextts": "IndexTTS", "fish": "Fish Audio", "openai": "中转站"}
+SERVICES = {"gpt_sovits": "GPT-SoVITS", "indextts": "IndexTTS", "fish": "Fish Audio", "minimax": "MiniMax", "openai": "中转站"}
 # 文件由 AnimaVN 自己带过去的云端服务,不探测
-CLOUD = ("fish", "openai")
+CLOUD = ("fish", "minimax", "openai")
 PROBE_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 UPLOAD_TIMEOUT = httpx.Timeout(600.0, connect=5.0)
 ROUTE_TTL = 300.0

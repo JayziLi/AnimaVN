@@ -334,7 +334,7 @@ export function voiceTarget(
   if (!id) return { id: null, name: '', options, status: voice?.empty_note ?? VOICE_NO_SERVICE, local: false };
   if (voice?.existing) return { id, name, options: null, status: VOICE_EXISTS, local };
   const note = targets?.find((t) => t.id === id)?.note;
-  const cloud = hit?.api_type === 'fish' || hit?.api_type === 'openai';
+  const cloud = hit?.api_type === 'fish' || hit?.api_type === 'openai' || hit?.api_type === 'minimax';
   const status = note ? (voice?.has_models ? `${note};以后加了 GPT-SoVITS 可以改挂` : note) : cloud ? VOICE_CLOUD : local ? VOICE_LOCAL : VOICE_REMOTE;
   return { id, name, options, status, local };
 }
@@ -470,7 +470,7 @@ export function voiceFolderEffect(
   }
   const hit = connections?.find((c) => c.id === chosen);
   if (!hit) return '';
-  if (hit.api_type === 'fish' || hit.api_type === 'openai') return `${hit.name}:${VOICE_CLOUD}。`;
+  if (hit.api_type === 'fish' || hit.api_type === 'openai' || hit.api_type === 'minimax') return `${hit.name}:${VOICE_CLOUD}。`;
   return isLocalUrl(hit.base_url)
     ? `${hit.name}:${VOICE_LOCAL}。`
     : `${hit.name}在另一台电脑:导完自动把文件送过去,送完就能念。`;

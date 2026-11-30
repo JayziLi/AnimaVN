@@ -89,7 +89,7 @@ export function groupVoices<T extends { connection_id: string }>(
   return [...known, ...(lost.length ? [{ id: '', name: '找不到语音服务', voices: lost }] : [])].filter((g) => g.voices.length);
 }
 
-const API_TYPE_NAMES: Record<string, string> = { gpt_sovits: 'GPT-SoVITS', indextts: 'IndexTTS', fish: 'Fish Audio', openai: '中转站' };
+const API_TYPE_NAMES: Record<string, string> = { gpt_sovits: 'GPT-SoVITS', indextts: 'IndexTTS', fish: 'Fish Audio', minimax: 'MiniMax', openai: '中转站' };
 
 /** 组标题:连接名 + 类型;名字里已经写了类型就不重复 */
 export function groupTitle(name: string, apiType?: string): string {
@@ -361,7 +361,7 @@ export function emoVectorProblem(v: readonly number[]): string | null {
   return null;
 }
 
-export const EMO_MODE_TEXT: Record<EmoMode, string> = { ref: '参考', vector: '向量', none: '不控制' };
+export const EMO_MODE_TEXT: Record<EmoMode, string> = { ref: '参考', vector: '向量', style: '情绪词', none: '不控制' };
 
 // ---- 合成参数(存在声音上;卡编辑器 / 素材管理的声音编辑器里「全局参数」调) ----
 
@@ -493,6 +493,13 @@ export const VOICE_LANGS: Record<TtsApiType, { value: string; name: string }[]> 
     { value: 'zh', name: '中文' },
     { value: 'ja', name: '日语' },
     { value: 'en', name: '英语' },
+  ],
+  minimax: [
+    { value: 'zh', name: '中文' },
+    { value: 'ja', name: '日语' },
+    { value: 'en', name: '英语' },
+    { value: 'yue', name: '粤语' },
+    { value: 'ko', name: '韩语' },
   ],
   openai: [
     { value: 'zh', name: '中文' },

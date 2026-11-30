@@ -5,7 +5,13 @@
 
 import type { TtsApiType, TtsConnection, TtsConnectionPatch, VoiceParams } from '../../../lib/api';
 
-export type RouteInfo = { route?: 'same' | 'plugin' | 'none' | null; plugin?: boolean; pair_ok?: boolean; model_count?: number | null };
+export type RouteInfo = {
+  route?: 'same' | 'plugin' | 'none' | null;
+  plugin?: boolean;
+  pair_ok?: boolean;
+  model_count?: number | null;
+  voice_count?: number | null;
+};
 
 /** 连接测通以后那一行:文件怎么到语音机 */
 export function routeText(r: RouteInfo, isGsv: boolean): string | null {
@@ -22,6 +28,7 @@ export const DEFAULT_URL: Record<TtsApiType, string> = {
   gpt_sovits: 'http://127.0.0.1:9880',
   indextts: 'http://127.0.0.1:9890',
   fish: '',
+  minimax: '',
   openai: '',
 };
 
@@ -29,25 +36,45 @@ export const TYPE_LABEL: Record<TtsApiType, string> = {
   gpt_sovits: 'GPT-SoVITS',
   indextts: 'IndexTTS-2.5',
   fish: 'Fish Audio',
+  minimax: 'MiniMax',
   openai: 'OpenAI 兼容',
 };
 
 /** 类型下拉的顺序 */
-export const TYPE_ORDER: readonly TtsApiType[] = ['gpt_sovits', 'fish', 'indextts', 'openai'];
+export const TYPE_ORDER: readonly TtsApiType[] = ['gpt_sovits', 'fish', 'minimax', 'indextts', 'openai'];
 /** 下拉里选项后面的小字 */
 export const TYPE_SUB: Partial<Record<TtsApiType, string>> = { openai: '中转站,New API 这类' };
 
 /** 装得了 AnimaVN 小插件的(语音机上的服务):测通以后问文件怎么送、有配对码 */
 export const hasPlugin = (t: TtsApiType) => t === 'gpt_sovits' || t === 'indextts';
 /** 云端的:要 key,文件由 AnimaVN 自己带过去 */
-export const isCloud = (t: TtsApiType) => t === 'fish' || t === 'openai';
+export const isCloud = (t: TtsApiType) => t === 'fish' || t === 'minimax' || t === 'openai';
+/** 音色是服务那边现成的、只填音色名的:连接页上一行一个音色 */
+export const hasVoiceRows = (t: TtsApiType) => t === 'openai' || t === 'minimax';
 
 export const FISH_MODELS = ['drama-3', 's1'] as const;
-export const DEFAULT_MODEL: Record<TtsApiType, string> = { gpt_sovits: '', indextts: '', fish: 'drama-3', openai: 'tts-1' };
+export const MINIMAX_MODELS = ['speech-2.8-hd', 'speech-2.8-turbo', 'speech-2.6-hd', 'speech-2.6-turbo'] as const;
+export const DEFAULT_MODEL: Record<TtsApiType, string> = {
+  gpt_sovits: '',
+  indextts: '',
+  fish: 'drama-3',
+  minimax: 'speech-2.8-hd',
+  openai: 'tts-1',
+};
 export const OPENAI_VOICES = ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer', 'verse'] as const;
 
 /** 测通结果里的一行:中转站列出了几个模型 */
 export const modelCountText = (n: number | null | undefined) => (typeof n === 'number' ? `${n} 个模型` : null);
+/** 测通结果里的一行:MiniMax 这把 key 能用几个音色 */
+export const voiceCountText = (n: number | null | undefined) => (typeof n === 'number' ? `${n} 个音色` : null);
+
+/** MiniMax 的音色列表里按 id 找名字(给声音起名用);找不到是 undefined */
+export const voiceLabel = (options: readonly { id: string; name: string }[] | null, id: string) =>
+  options?.find((o) => o.id === id.trim())?.name;
+
+/** 新加 / 改了音色的那一行存成声音时叫什么:列表里有名字用名字(少女音色),没有就用音色名本身 */
+export const rowVoiceName = (r: { name: string }, options: readonly { id: string; name: string }[] | null) =>
+  voiceLabel(options, r.name) ?? r.name.trim();
 
 /** 语音模型:名字里带 tts / speech / audio / voice */
 export const isSpeechModel = (name: string) => /tts|speech|audio|voice/i.test(name);
@@ -65,7 +92,10 @@ export type VoiceLang = 'zh' | 'ja';
 export interface VoiceRow {
   /** 已有声音的编号;新加的是 null */
   id: string | null;
+  /** 音色名(MiniMax 是 voice_id) */
   name: string;
+  /** 已有声音在库里的名字,和音色名不一样时显示在旁边 */
+  label?: string;
   lang: VoiceLang;
   /** 已有声音的其余参数(改名时原样带着) */
   params?: VoiceParams;
@@ -77,6 +107,7 @@ export const rowsFrom = (
   voices.map((v) => ({
     id: v.id,
     name: v.params.voice ?? v.name,
+    ...(v.params.voice && v.name !== v.params.voice ? { label: v.name } : {}),
     lang: v.text_lang.toLowerCase().includes('ja') ? 'ja' : 'zh',
     params: v.params,
   }));
@@ -187,7 +218,7 @@ export const isDirty = (form: TtsForm, saved: TtsConnection | null) =>
 /** 表单检查:通过返回 null,不通过返回要给用户看的话 */
 export function formError(f: TtsForm): string | null {
   if (!f.name.trim()) return '名称不能空';
-  if (!f.base_url.trim() && f.api_type !== 'fish' && !(f.api_type === 'openai' && f.copy_from_llm)) return '地址不能空';
+  if (!f.base_url.trim() && f.api_type !== 'fish' && f.api_type !== 'minimax' && !(f.api_type === 'openai' && f.copy_from_llm)) return '地址不能空';
   if (isCloud(f.api_type)) return null;
   if (f.api_type === 'gpt_sovits') {
     const n = Number(f.sample_steps);

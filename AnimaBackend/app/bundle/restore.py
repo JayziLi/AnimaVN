@@ -73,6 +73,7 @@ DEFAULT_CONNECTIONS = {
     "gpt_sovits": ("本机 GPT-SoVITS", "http://127.0.0.1:9880"),
     "indextts": ("本机 IndexTTS", "http://127.0.0.1:9890"),
     "fish": ("Fish Audio", "https://api.fish.audio"),
+    "minimax": ("MiniMax", "https://api.minimaxi.com"),
     "openai": ("中转站", ""),
 }
 
@@ -115,6 +116,8 @@ def voice_counts(pack: dict) -> tuple[int, int, int]:
 
 NO_MODEL = "没有模型"
 RELAY_ONLY = "用不上:只认音色名"
+# 只有音色名、没有参考音频的两种连接
+NAME_ONLY = ("openai", "minimax")
 # 有模型的声音挂到不用模型的连接 / 本来就只有参考音频时,给玩家看的灰字
 CLONE_NOTES = {"fish": "只用参考音频克隆,没那么像", "indextts": "只用参考音频"}
 REF_NOTES = {"fish": "用参考音频克隆", "indextts": "用参考音频"}
@@ -125,10 +128,10 @@ def voice_fits(pack: dict, target: str) -> tuple[bool, str]:
     engine = voice_engine(pack)
     if target == engine:
         return True, ""
-    if target == "openai":
+    if target in NAME_ONLY:
         return False, RELAY_ONLY
-    if engine == "openai":
-        return False, "中转站音色没有参考音频"
+    if engine in NAME_ONLY:
+        return False, f"{DEFAULT_CONNECTIONS[engine][0]}音色没有参考音频"
     head = pack.get("pack") or {}
     models = head.get("models") if isinstance(head.get("models"), dict) else {}
     if target == "gpt_sovits":

@@ -1007,7 +1007,7 @@ def voice_folder_targets(has_models: bool, connections: list[dict]) -> list[dict
         kind = c["api_type"]
         if kind == "gpt_sovits":
             usable, reason, note = has_models, "" if has_models else bundle_restore.NO_MODEL, ""
-        elif kind == "openai":
+        elif kind in bundle_restore.NAME_ONLY:
             usable, reason, note = False, bundle_restore.RELAY_ONLY, ""
         else:
             usable, reason, note = True, "", (bundle_restore.CLONE_NOTES if has_models else bundle_restore.REF_NOTES)[kind]
@@ -1240,8 +1240,8 @@ def voice_out(db: Session, pack: dict) -> dict:
     fits = [(c, *bundle_restore.voice_fits(pack, c.api_type)) for c in conns]
     conn = bundle_restore.default_connection(db, engine) or next((c for c, ok, _ in fits if ok), None)
     twin = bundle_restore.find_twin(db, conn.api_type if conn else engine, pack, bundle_restore.sha_in_name)
-    if engine == "openai":
-        empty_note = "会新建一条空的中转站连接,音色名跟着走,key 你自己填"
+    if engine in bundle_restore.NAME_ONLY:
+        empty_note = f"会新建一条空的{bundle_restore.DEFAULT_CONNECTIONS[engine][0]}连接,音色名跟着走,key 你自己填"
     else:
         empty_note = f"现有的连接念不了这个声音:会新建「{bundle_restore.DEFAULT_CONNECTIONS[engine][0]}」,没装也能先导进来" if conns else None
     return {

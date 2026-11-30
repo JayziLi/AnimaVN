@@ -10,6 +10,7 @@ from app.tts.base import ServerState, TTSEngine, TTSError
 from app.tts.fish import FishEngine
 from app.tts.gpt_sovits import GptSovitsEngine
 from app.tts.indextts import IndexTtsEngine
+from app.tts.minimax import MiniMaxEngine
 from app.tts.openai_speech import OpenAiSpeechEngine
 
 # 用户试听(2026-09-25):情绪强度高的好。服务端会先把向量归一化(合计压到 0.8 以内),
@@ -35,7 +36,7 @@ def emo_alpha_of(conn: TtsConnection) -> float:
 
 
 def api_key_of(conn: TtsConnection) -> str:
-    """云端服务(Fish、中转站)的 key,存在连接的 options 里;绝不进响应和日志"""
+    """云端服务(Fish、MiniMax、中转站)的 key,存在连接的 options 里;绝不进响应和日志"""
     return str((conn.options or {}).get("api_key") or "")
 
 
@@ -55,6 +56,8 @@ def engine_for(conn: TtsConnection) -> TTSEngine:
         engine = IndexTtsEngine(conn.base_url, emo_alpha_of(conn), state)
     elif conn.api_type == "fish":
         engine = FishEngine(conn.base_url, model_of(conn), api_key_of(conn))
+    elif conn.api_type == "minimax":
+        engine = MiniMaxEngine(conn.base_url, model_of(conn), api_key_of(conn))
     elif conn.api_type == "openai":
         engine = OpenAiSpeechEngine(conn.base_url, model_of(conn), api_key_of(conn))
     else:
