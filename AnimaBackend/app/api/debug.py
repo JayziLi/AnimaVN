@@ -1,9 +1,12 @@
+import asyncio
 import json
+import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable
+from typing import TypeVar
 
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -15,6 +18,9 @@ from app.llm.registry import active_connection, provider_for
 from app.models import ApiConnection
 
 router = APIRouter(prefix="/api/debug", tags=["debug"])
+log = logging.getLogger(__name__)
+
+T = TypeVar("T")
 
 
 class DebugMessage(BaseModel):
@@ -65,17 +71,35 @@ def _resolve(
 
 
 @router.post("/complete", response_model=CompleteResponse)
-async def complete(req: CompleteRequest, db: Session = Depends(get_db)):
+async def complete(req: CompleteRequest, request: Request, db: Session = Depends(get_db)):
     """Dumb pipe: forward an already-assembled message array to the provider.
 
     Deliberately does no prompt assembly — the caller owns that entirely. The
     prompt console assembles client-side and posts the result here, and this is
     the same request shape a SillyTavern-side plugin would post to, so both
     share one endpoint and neither has to agree with us on prompt format.
+
+    关了「流式」的连接走这里,要等上游把整段写完才有回复。玩家这时点停止 / 重来,
+    浏览器那头断了,这边也得跟着断掉上游请求:不然上游照样写完整段(钱照扣),重来时还叠一份。
     """
     conn, model, history = _resolve(req, db)
     try:
-        raw = await provider_for(conn).complete(history, model)
+        provider = provider_for(conn)
+    except LLMError as e:
+        raise HTTPException(502, e.message) from e
+
+    started = time.perf_counter()
+    job = await _unless_browser_leaves(request, provider.complete(history, model))
+    if job.cancelled():
+        log.info(
+            "complete: browser left after %.0f s; cancelled the request to %s",
+            time.perf_counter() - started,
+            conn.name,
+        )
+        # 浏览器已经走了,没人读;只是给服务器一个收尾的回应
+        return Response(status_code=499)
+    try:
+        raw = job.result()
     except LLMError as e:
         raise HTTPException(502, e.message) from e
 
@@ -101,14 +125,51 @@ def _sse(event: str, data: dict) -> bytes:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode()
 
 
+async def _until_disconnect(request: Request) -> None:
+    """Return once the browser hangs up. The JSON body is already read, so the
+    only message left for this request is the disconnect."""
+    while (await request.receive())["type"] != "http.disconnect":
+        pass
+
+
+async def _pull(events: AsyncIterator[StreamChunk]) -> StreamChunk | None:
+    return await anext(events, None)
+
+
+async def _unless_browser_leaves(request: Request, work: Awaitable[T]) -> asyncio.Future[T]:
+    """等 work 做完,但浏览器一断开就把它取消掉。/complete 等整段用它,做法和下面 /stream 等第一块那段一样。
+
+    返回的任务一定已经结束:浏览器先走的话是 cancelled(),否则里面是 work 的结果或异常。
+    """
+    job = asyncio.ensure_future(work)
+    hangup = asyncio.create_task(_until_disconnect(request))
+    try:
+        await asyncio.wait({job, hangup}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        # both get settled before anything else calls receive() or reads the stream
+        hangup.cancel()
+        if not job.done():
+            # cancelling unwinds the provider's httpx request (or its
+            # `async with client.stream(...)`), which closes the upstream connection
+            job.cancel()
+        await asyncio.wait({job, hangup})
+    return job
+
+
 @router.post("/stream")
-async def stream(req: CompleteRequest, db: Session = Depends(get_db)):
+async def stream(req: CompleteRequest, request: Request, db: Session = Depends(get_db)):
     """Streaming twin of /complete.
 
     The first chunk is pulled *before* the response starts, so anything that
     fails up front — bad key, wrong model name, unreachable host — still comes
     back as a normal 502 with a readable message. Only failures after the first
     token degrade into an `error` frame, because by then the headers are gone.
+
+    While waiting for that first chunk nothing else notices the browser leaving
+    (uvicorn only reports it through receive(), and StreamingResponse starts
+    listening once the response begins). Relays that send the whole reply at the
+    end can sit there for minutes, so a stopped or rerolled generation kept its
+    upstream request open until the read timeout. Hence the race below.
     """
     conn, model, history = _resolve(req, db)
 
@@ -119,10 +180,29 @@ async def stream(req: CompleteRequest, db: Session = Depends(get_db)):
         raise HTTPException(502, e.message) from e
 
     started = time.perf_counter()
+    pull = asyncio.create_task(_pull(events))
+    hangup = asyncio.create_task(_until_disconnect(request))
     try:
-        first: StreamChunk | None = await anext(events)
-    except StopAsyncIteration:
-        first = None
+        await asyncio.wait({pull, hangup}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        # both get settled before anything else calls receive() or reads the stream
+        hangup.cancel()
+        if not pull.done():
+            # cancelling unwinds the provider's `async with client.stream(...)`,
+            # which closes the upstream connection
+            pull.cancel()
+        await asyncio.wait({pull, hangup})
+    if pull.cancelled():
+        await events.aclose()
+        log.info(
+            "stream: browser left after %.0f s with no reply yet; cancelled the request to %s",
+            time.perf_counter() - started,
+            conn.name,
+        )
+        # nobody is reading any more; this only gives the server something to finish with
+        return Response(status_code=499)
+    try:
+        first = pull.result()
     except LLMError as e:
         raise HTTPException(502, e.message) from e
     ttft_ms = round((time.perf_counter() - started) * 1000)

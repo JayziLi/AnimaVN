@@ -1,3 +1,4 @@
+import asyncio
 import json
 from collections.abc import AsyncIterator
 
@@ -71,6 +72,76 @@ class FailingMidStreamProvider(LLMProvider):
     ) -> AsyncIterator[StreamChunk]:
         yield StreamChunk(text="已经生成的部分")
         raise LLMError("流中途断开")
+
+
+class SilentProvider(LLMProvider):
+    """Like a relay that only answers once the whole reply is written: nothing for a long time."""
+
+    def __init__(self) -> None:
+        self.started = asyncio.Event()
+        self.cancelled = False
+
+    async def complete(self, messages: list[ChatMessage], model: str) -> str:
+        return ""
+
+    async def stream(
+        self, messages: list[ChatMessage], model: str
+    ) -> AsyncIterator[StreamChunk]:
+        self.started.set()
+        try:
+            await asyncio.sleep(3600)
+        except asyncio.CancelledError:
+            self.cancelled = True
+            raise
+        yield StreamChunk(text="太晚了")  # pragma: no cover
+
+
+def test_browser_leaving_before_first_chunk_cancels_the_upstream_request(
+    client: TestClient, make_connection, monkeypatch
+):
+    connection = make_connection()
+    provider = SilentProvider()
+    monkeypatch.setattr("app.api.debug.provider_for", lambda _connection: provider)
+    body = json.dumps(
+        {"connection_id": connection["id"], "messages": [{"role": "user", "content": "开始"}]}
+    ).encode()
+    sent: list[dict] = []
+
+    async def run() -> None:
+        body_sent = False
+
+        async def receive() -> dict:
+            nonlocal body_sent
+            if not body_sent:
+                body_sent = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            await provider.started.wait()  # the user presses stop while it is still waiting
+            return {"type": "http.disconnect"}
+
+        async def send(message: dict) -> None:
+            sent.append(message)
+
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.3"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": "/api/debug/stream",
+            "raw_path": b"/api/debug/stream",
+            "query_string": b"",
+            "root_path": "",
+            "headers": [(b"content-type", b"application/json")],
+            "client": ("127.0.0.1", 50000),
+            "server": ("127.0.0.1", 8000),
+        }
+        await asyncio.wait_for(client.app(scope, receive, send), timeout=5)
+
+    asyncio.run(run())
+
+    assert provider.cancelled
+    assert sent[0]["type"] == "http.response.start"
+    assert sent[0]["status"] == 499
 
 
 def test_debug_complete_forwards_assembled_messages_to_active_mock_connection(
@@ -220,6 +291,79 @@ def test_stream_failure_after_partial_text_becomes_error_frame_without_done(
     assert [event for event, _ in events] == ["meta", "delta", "error"]
     assert events[1][1] == {"text": "已经生成的部分"}
     assert events[2][1] == {"message": "流中途断开"}
+
+
+# ---- 关了「流式」的连接走 /complete ----
+
+
+class SilentCompleteProvider(LLMProvider):
+    """关了流式的慢中转:整段写完才回,在那之前什么都不来"""
+
+    def __init__(self) -> None:
+        self.started = asyncio.Event()
+        self.cancelled = False
+
+    async def complete(self, messages: list[ChatMessage], model: str) -> str:
+        self.started.set()
+        try:
+            await asyncio.sleep(3600)
+        except asyncio.CancelledError:
+            self.cancelled = True
+            raise
+        return "太晚了"  # pragma: no cover
+
+
+def hang_up_once_started(client: TestClient, path: str, body: bytes, started: asyncio.Event) -> list[dict]:
+    """直接调 ASGI app:请求体发完、上游开始等以后,浏览器那头断开(玩家点了停止 / 重来)"""
+    sent: list[dict] = []
+
+    async def run() -> None:
+        body_sent = False
+
+        async def receive() -> dict:
+            nonlocal body_sent
+            if not body_sent:
+                body_sent = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            await started.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message: dict) -> None:
+            sent.append(message)
+
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.3"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": path,
+            "raw_path": path.encode(),
+            "query_string": b"",
+            "root_path": "",
+            "headers": [(b"content-type", b"application/json")],
+            "client": ("127.0.0.1", 50000),
+            "server": ("127.0.0.1", 8000),
+        }
+        await asyncio.wait_for(client.app(scope, receive, send), timeout=5)
+
+    asyncio.run(run())
+    return sent
+
+
+def test_关了流式时玩家点停止_后端也马上断掉上游请求(client: TestClient, make_connection, monkeypatch):
+    connection = make_connection(stream=False)
+    provider = SilentCompleteProvider()
+    monkeypatch.setattr("app.api.debug.provider_for", lambda _connection: provider)
+    body = json.dumps(
+        {"connection_id": connection["id"], "messages": [{"role": "user", "content": "开始"}]}
+    ).encode()
+
+    sent = hang_up_once_started(client, "/api/debug/complete", body, provider.started)
+
+    assert provider.cancelled
+    assert sent[0]["type"] == "http.response.start"
+    assert sent[0]["status"] == 499
 
 
 class FixedReplyProvider(LLMProvider):
