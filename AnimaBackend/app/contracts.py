@@ -21,8 +21,8 @@ LABEL_FORBIDDEN = "\n\r<>[]{}【】「」"
 
 # 图片接口 ?w= 前端会要的宽度:立绘 电脑 1280 / 触屏 1024。后端启动后按这几个宽度先转一遍(app/images.py)
 SPRITE_WIDTHS = {"desktop": 1280, "touch": 1024}
-# 背景、CG:游戏里铺满屏幕,电脑 1920 / 触屏 1280
-SCENE_WIDTHS = {"desktop": 1920, "touch": 1280}
+# 背景、CG:游戏里铺满屏幕,电脑 1920 / 触屏 1280;屏幕比 1920 宽的电脑(2K、4K、高分屏)要 2560,原图比这窄的不放大
+SCENE_WIDTHS = {"desktop": 1920, "touch": 1280, "wide": 2560}
 
 # Jev 说话人门槛(判成「不是主角说的」要有这么大把握):默认、可调范围
 SPEAKER_THRESHOLD = {"default": 0.8, "min": 0.5, "max": 0.95}

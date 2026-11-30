@@ -1508,8 +1508,18 @@ export interface SpritePayload {
  */
 const COARSE = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
 const SPRITE_WIDTH = COARSE ? SPRITE_WIDTHS.touch : SPRITE_WIDTHS.desktop;
-/** 背景 / CG:游戏里铺满屏幕,电脑 1920、手机 1280 宽就够 */
-const SCENE_WIDTH = COARSE ? SCENE_WIDTHS.touch : SCENE_WIDTHS.desktop;
+/**
+ * 背景 / CG 要多宽:游戏里铺满屏幕,手机 1280、电脑 1920;屏幕实际像素比 1920 宽(2K、4K、高分屏)要 2560。
+ * 普通 1080p 屏不多下载;原图比要的窄时后端不放大,老素材不受影响
+ */
+export function sceneWidthFor(coarse: boolean, screenWidth: number, dpr: number): number {
+  if (coarse) return SCENE_WIDTHS.touch;
+  return screenWidth * dpr > SCENE_WIDTHS.desktop ? SCENE_WIDTHS.wide : SCENE_WIDTHS.desktop;
+}
+const SCENE_WIDTH =
+  typeof window === 'undefined'
+    ? SCENE_WIDTHS.desktop
+    : sceneWidthFor(COARSE, window.screen?.width ?? 0, window.devicePixelRatio || 1);
 
 /**
  * 文件仓库里的文件按指纹取(AnimaBackend/app/api/blobs.py):内容不变地址就不变,

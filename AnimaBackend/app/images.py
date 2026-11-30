@@ -32,9 +32,9 @@ try:
 except ImportError:  # 没装 OpenCV:一律发原图
     cv2 = None
 
-# ?w= 的范围:再小取色不准;背景要铺满电脑屏幕,给到 2048
+# ?w= 的范围:再小取色不准;背景要铺满 2K 屏(SCENE_WIDTHS 的 wide),给到 2560
 MIN_WIDTH = 16
-MAX_WIDTH = 2048
+MAX_WIDTH = 2560
 WEBP_QUALITY = 85
 
 # 转好的图存在硬盘上,文件名 = 原图内容的哈希 + 宽度;转不小的记一个空的 .none
@@ -141,7 +141,8 @@ def prewarm(session_factory) -> None:
                     row = db.get(SceneAsset, aid)
                     data = refs.read_bytes(refs.SCENE_ASSET, row) if row is not None else None
                     if data:
-                        for w in SCENE_WIDTHS.values():
+                        # 2K 屏那一档(wide)不预转:大多数原图没那么宽,转出来和 1920 那份一样,白占硬盘;要的时候现转
+                        for w in (SCENE_WIDTHS["desktop"], SCENE_WIDTHS["touch"]):
                             shrink_image(data, w)
                         done += 1
                     db.expunge_all()

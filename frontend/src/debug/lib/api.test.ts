@@ -26,6 +26,22 @@ describe('filenameFromDisposition', () => {
   });
 });
 
+describe('sceneWidthFor(背景要多宽)', () => {
+  it('手机不管屏幕多清楚都是 1280', () => {
+    expect(api.sceneWidthFor(true, 1170, 3)).toBe(1280);
+  });
+
+  it('普通 1080p 屏(含缩放 125% 的笔记本)是 1920', () => {
+    expect(api.sceneWidthFor(false, 1920, 1)).toBe(1920);
+    expect(api.sceneWidthFor(false, 1536, 1.25)).toBe(1920);
+  });
+
+  it('2K、4K 屏是 2560', () => {
+    expect(api.sceneWidthFor(false, 2560, 1)).toBe(2560);
+    expect(api.sceneWidthFor(false, 2560, 1.5)).toBe(2560);
+  });
+});
+
 describe('asset urls', () => {
   const sprite = {
     id: 's1',
