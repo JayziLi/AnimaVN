@@ -11,6 +11,7 @@ import {
   defaultBgmOptions,
   defaultBgmUsers,
   formatDuration,
+  packsWithSide,
   sharedDeleteNote,
   sideCount,
   replaceSide,
@@ -236,6 +237,23 @@ describe('sideCount', () => {
     expect(sideCount('bgm', listA, { bg_count: 9, bgm_count: 9 })).toBe(2);
     expect(sideCount('bgm', undefined, { bg_count: 9, bgm_count: 7 })).toBe(7);
     expect(sideCount('bg', undefined, undefined)).toBe(0);
+  });
+});
+
+describe('packsWithSide', () => {
+  const packs = [
+    { id: 'both', name: '千年', bg_count: 18, bgm_count: 10 },
+    { id: 'music', name: '音乐包 A', bg_count: 0, bgm_count: 8 },
+    { id: 'places', name: '现代日常', bg_count: 22, bgm_count: 0 },
+    { id: 'new', name: '刚建的空包', bg_count: 0, bgm_count: 0 },
+  ];
+
+  it('background side leaves out packs that only have music', () => {
+    expect(packsWithSide('bg', packs).map((p) => p.id)).toEqual(['both', 'places']);
+  });
+
+  it('music side leaves out packs that only have backgrounds', () => {
+    expect(packsWithSide('bgm', packs).map((p) => p.id)).toEqual(['both', 'music']);
   });
 });
 

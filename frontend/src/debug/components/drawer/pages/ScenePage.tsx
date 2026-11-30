@@ -5,7 +5,8 @@
  */
 
 import { useState } from 'react';
-import type { JevDefaults } from '../../../lib/api';
+import type { JevDefaults, ScenePack } from '../../../lib/api';
+import { packsWithSide } from '../../../studio/editors/sceneEdit';
 import {
   SCENE,
   SWITCH_THRESHOLD,
@@ -88,8 +89,8 @@ export function ScenePage(p: {
   notify: Notify;
   /** 游戏皮的实机预览:所有角色共用的构图(舞台上站着的立绘用) */
   stage: SpriteStage;
-  /** 素材直接换:库里全部的场景包(bg / bgm 页共用同一张表,各挂各的) */
-  scenePacks: readonly { id: string; name: string }[];
+  /** 素材直接换:库里全部的场景包(bg / bgm 页共用同一张表,各挂各的;下拉里只列这一页有东西的,见 packsWithSide) */
+  scenePacks: readonly Pick<ScenePack, 'id' | 'name' | 'bg_count' | 'bgm_count'>[];
   /** 素材直接换:库里全部的 CG 包(cg 页用) */
   cgPacks: readonly { id: string; name: string }[];
   onReplaceScenePack: (kind: 'bg' | 'bgm', packId: string) => void;
@@ -234,7 +235,7 @@ export function ScenePage(p: {
       <PackSwapRow
         label="场景包"
         ariaLabel={`「${name}」的${text.title}`}
-        options={p.scenePacks}
+        options={packsWithSide(kind, p.scenePacks)}
         value={(kind === 'bg' ? view.bgs[0]?.pack_id : view.bgms[0]?.pack_id) ?? null}
         onPick={(id) => id && p.onReplaceScenePack(kind, id)}
       />

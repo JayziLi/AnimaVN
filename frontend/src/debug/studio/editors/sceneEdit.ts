@@ -175,6 +175,14 @@ export function sideCount(
   return (side === 'bg' ? pack?.bg_count : pack?.bgm_count) ?? 0;
 }
 
+/**
+ * 插件页「素材直接换」的下拉里列哪些包:只列这一边有东西的 —— 背景页不列只有曲子的包,BGM 页不列只有背景的包。
+ * 选一个这一边是空的包,等于把这张卡的背景(或曲子)换没了,页面上却提示「换上了」(11-10 用户在背景页选默认音乐包)。
+ */
+export function packsWithSide<P extends Pick<ScenePack, 'bg_count' | 'bgm_count'>>(side: SceneSide, packs: readonly P[]): P[] {
+  return packs.filter((p) => (side === 'bg' ? p.bg_count : p.bgm_count) > 0);
+}
+
 /** 删一张背景 / 一首曲子前的提醒:包被两张以上的卡用时才说 */
 export function sharedDeleteNote(cardCount: number | undefined, unit: '张' | '首'): string | null {
   return cardCount && cardCount >= 2 ? `这个包被 ${cardCount} 张卡用,删了它们都没有这${unit}了` : null;
