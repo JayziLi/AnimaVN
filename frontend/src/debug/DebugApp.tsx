@@ -277,6 +277,7 @@ const CgSlot = lazyPage(() => import('./studio/slots/CgSlot'), 'CgSlot');
 const SlotPending = lazyPage(() => import('./studio/ui'), 'SlotPending');
 const PluginSheet = lazyPage(() => import('./studio/PluginSheet'), 'PluginSheet');
 const AssetLibrary = lazyPage(() => import('./library/AssetLibrary'), 'AssetLibrary');
+const PhoneAssets = lazyPage(() => import('./library/phone/PhoneAssets'), 'PhoneAssets');
 const PluginsDrawer = lazyPage(() => import('./components/PluginsDrawer'), 'PluginsDrawer');
 const SettingsDrawer = lazyPage(() => import('./components/SettingsDrawer'), 'SettingsDrawer');
 const PersonaDrawer = lazyPage(() => import('./components/PersonaDrawer'), 'PersonaDrawer');
@@ -4688,6 +4689,21 @@ export default function DebugApp() {
               );
             }
             if (page === 'assets') {
+              // 窄屏(手机):一页一页往里点,只管给这张卡换立绘 / 背景 / BGM / CG(11-07 用户挑的效果图 A);
+              // 换法和电脑版「给她用」一样,写绑定走同一个 libraryBindings
+              if (isMobile) {
+                return card && cardId ? (
+                  <Lazy quiet>
+                    <PhoneAssets
+                      card={{ id: cardId, name: cardName }}
+                      bindings={libraryBindings}
+                      notify={notify}
+                      sceneSrc={ctx.sceneNow.thumb}
+                      onChanged={(kind) => packSync.packs(kind === 'bg' || kind === 'bgm' ? 'scene' : kind)}
+                    />
+                  </Lazy>
+                ) : null;
+              }
               // 调试台的素材管理页嵌进来:同一个组件、同一份数据,两边改动互通;页签和选中的包另记一份
               return <div className="vn-embed vn-library-embed">{renderAssetLibrary(menuLibrary, setMenuLibrary, true)}</div>;
             }

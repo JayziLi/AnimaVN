@@ -736,8 +736,9 @@ function CgImage({ view, panFrom }: { view: CgView; panFrom: number }) {
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} 秒`;
 
 
-/** 手机上先藏起来的四个工具页(10-26 定:手机版没设计,电脑版落地后再补,见 TODO.md) */
-const PHONE_HIDDEN_PAGES: readonly MenuPage[] = ['plugin', 'assets', 'model', 'dev'];
+/** 手机上先藏起来的工具页(10-26 定:手机版没设计,电脑版落地后再补,见 TODO.md)。
+ * 「素材」11-07 有了手机版(library/phone/PhoneAssets),不藏了,排在「角色」后面 */
+const PHONE_HIDDEN_PAGES: readonly MenuPage[] = ['plugin', 'model', 'dev'];
 
 export function VNScreen({
   entries,
@@ -2907,6 +2908,7 @@ export function VNScreen({
           from={shownMenuFrom}
           theme={paperTheme}
           hidden={[...(hasAlbum ? [] : (['album'] as const)), ...(narrow ? PHONE_HIDDEN_PAGES : [])]}
+          assetsBesideCard={narrow}
           leaving={menuLayer.leaving}
           onPage={(p) =>
             p !== menu &&

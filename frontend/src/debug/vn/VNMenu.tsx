@@ -142,6 +142,16 @@ const MENU_GROUPS: { key: MenuPage; name: string }[][] = [
   ],
 ];
 
+/** 手机上「素材」挪到「角色」后面:页签横着滑,排在第三组得滑到最右才看得到(11-07 用户挑了手机换素材的样子) */
+function menuGroups(assetsBesideCard: boolean): { key: MenuPage; name: string }[][] {
+  if (!assetsBesideCard) return MENU_GROUPS;
+  const assets = { key: 'assets' as const, name: '素材' };
+  return MENU_GROUPS.map((group, i) => {
+    const rest = group.filter((p) => p.key !== 'assets');
+    return i === 0 ? [rest[0], assets, ...rest.slice(1)] : rest;
+  });
+}
+
 /** 页名后面的斜体英文小标(设计稿 .av-title-en;读档另写 Load) */
 const PAGE_EN: Record<MenuPage, string> = {
   log: 'Backlog',
@@ -198,8 +208,10 @@ interface Props {
   leaving?: boolean;
   onClose: () => void;
   onTitle: () => void;
-  /** 不放进左栏的页:没装生图卡带时的「相册」;手机上的四个工具页(插件 / 素材 / 模型 / 开发者,手机版还没设计,先藏,见 TODO.md) */
+  /** 不放进左栏的页:没装生图卡带时的「相册」;手机上的三个工具页(插件 / 模型 / 开发者,手机版还没设计,先藏,见 TODO.md) */
   hidden?: readonly MenuPage[];
+  /** 「素材」排在「角色」后面(手机上:VNScreen 的 narrow) */
+  assetsBesideCard?: boolean;
   /** 纸跟设置里的「主题」(白 / 黑 / 玻璃,10-24 定;白天夜里不变) */
   theme?: PopTheme;
 }
@@ -220,6 +232,7 @@ export function VNMenu({
   onClose,
   onTitle,
   hidden,
+  assetsBesideCard = false,
   theme = 'white',
 }: Props) {
   const cover = from === 'cover';
@@ -326,7 +339,7 @@ export function VNMenu({
         )}
         {cover
           ? COVER_PAGES.map((p) => navItem(p))
-          : MENU_GROUPS.map((group, gi) => (
+          : menuGroups(assetsBesideCard).map((group, gi) => (
               <Fragment key={gi}>
                 {gi > 0 && <div className="vn-nav-sep" aria-hidden="true" />}
                 {group.filter((p) => !hidden?.includes(p.key)).map((p) => navItem(p))}
