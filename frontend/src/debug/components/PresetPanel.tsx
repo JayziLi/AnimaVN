@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { StoredPreset } from '../lib/api';
+import { isDepthMarker } from '../lib/assembler';
 import type { MarkerSource } from '../lib/cardFields';
 import type { TavernCard } from '../lib/cardParser';
 import { stripComments } from '../lib/comments';
@@ -31,6 +32,25 @@ function SendChip({ badge }: { badge: SendBadge }) {
       <Tip k={badge.tip} />
     </span>
   );
+}
+
+/**
+ * 手机拖动排序:手指在 y 时落在哪。rows 是列表里从上到下的每一行,auto = 自动补的灰行。
+ * 返回的 index 是编排里的下标(画指示线、算 onReorder 都按它),所以灰行不能数进去 ——
+ * 以前按屏幕上的行数,过了 k 行灰行以后落点就比手指低 k 行,最后 k 块拖不到。
+ * 手指停在灰行上 = 落到下面第一块编排行的前面,和电脑上拖到灰行上不响应一个效果
+ */
+export function touchDropAt(
+  rows: readonly { top: number; height: number; auto: boolean }[],
+  y: number,
+): { index: number; before: boolean } | null {
+  let index = -1;
+  for (const r of rows) {
+    if (r.auto) continue;
+    index++;
+    if (y < r.top + r.height / 2) return { index, before: true };
+  }
+  return index < 0 ? null : { index, before: false };
 }
 
 /** 左栏里一块自动补的块 */
@@ -300,14 +320,14 @@ export function PresetPanel({
   const updateTouchDrop = (clientY: number) => {
     const rows = bodyRef.current?.querySelectorAll<HTMLElement>('.block-row');
     if (!rows?.length) return;
-    for (let idx = 0; idx < rows.length; idx++) {
-      const r = rows[idx].getBoundingClientRect();
-      if (clientY < r.top + r.height / 2) {
-        setDrop({ index: idx, before: true });
-        return;
-      }
-    }
-    setDrop({ index: rows.length - 1, before: false });
+    const drop = touchDropAt(
+      Array.from(rows, (el) => {
+        const r = el.getBoundingClientRect();
+        return { top: r.top, height: r.height, auto: el.classList.contains('auto') };
+      }),
+      clientY,
+    );
+    if (drop) setDrop(drop);
   };
 
   /** 手指停在列表上/下边缘时继续滚 —— 长预设(20+ 块)不自动滚,屏外的位置永远拖不到 */
@@ -664,7 +684,8 @@ export function PresetPanel({
                     <span className={`block-badge ${badge.cls}`}>{badge.text}</span>
                     {state && <SendChip badge={state} />}
 
-                    {prompt && !prompt.marker && prompt.injectionPosition === 1 && (
+                    {/* 那六个能设深度的占位块(角色描述、世界书前…)设了深度也会插进聊天记录,一样标出来 */}
+                    {prompt && (prompt.marker ? isDepthMarker(prompt) : prompt.injectionPosition === 1) && (
                       <span
                         className="block-badge badge-depth"
                         title={`绝对深度:插进聊天记录里倒数第 ${prompt.injectionDepth} 条之前,不按这里的顺序排`}

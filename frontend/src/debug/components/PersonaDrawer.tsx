@@ -84,6 +84,8 @@ export function PersonaDrawer({
   };
 
   const startNew = () => {
+    // 和换行 / 收起一样:表单里改了一半(或新建填了一半)就先问,不然一下全清空
+    if (!confirmDiscard()) return;
     setEditingId(null);
     setCreating(true);
     setName('');

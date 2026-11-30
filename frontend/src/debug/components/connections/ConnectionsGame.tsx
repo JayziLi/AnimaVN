@@ -348,11 +348,13 @@ export function ConnectionsGame(p: ConnGameProps) {
           <PaperButton sm onClick={p.onPing} disabled={creating || !idle}>
             {p.busy === 'ping' ? '连接中…' : '连接'}
           </PaperButton>
-          <PaperButton sm onClick={p.onSendTest} disabled={creating || !idle || !p.testMessage.trim()}>
+          {/* 测试消息只能按库里存的那份发(后端只收一句话);表单改了没保存时发出去测的是旧配置,所以先挡住 */}
+          <PaperButton sm onClick={p.onSendTest} disabled={creating || p.dirty || !idle || !p.testMessage.trim()}>
             {p.busy === 'test' ? '发送中…' : '发送测试消息'}
           </PaperButton>
         </div>
         {creating && <p className="vn-cn-dim">先保存这条连接,再测试。</p>}
+        {!creating && p.dirty && <p className="vn-cn-dim">先保存改动,再发测试消息。</p>}
         <ResultBox r={p.result} />
       </aside>
     </div>

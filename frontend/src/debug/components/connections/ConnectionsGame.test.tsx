@@ -148,6 +148,19 @@ describe('ConnectionsGame 三栏', () => {
     expect(render()).not.toContain('有没保存的改动');
   });
 
+  it('改了没保存:「发送测试消息」灰掉并提示先保存(它测的是库里那份),「连接」照样能点', () => {
+    const html = render({ dirty: true });
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>发送测试消息</);
+    expect(html).toContain('先保存改动,再发测试消息');
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>连接</);
+  });
+
+  it('没改动:「发送测试消息」能点,也没有先保存的提示', () => {
+    const html = render({ dirty: false });
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>发送测试消息</);
+    expect(html).not.toContain('先保存改动');
+  });
+
   it('不给 jev 就没有 Jev 那一块', () => {
     expect(render({ jev: undefined })).not.toContain('判断模型 Jev');
   });

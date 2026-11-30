@@ -312,6 +312,8 @@ export function ConnectionsDrawer({ connections: shared, notify, onClose, onChan
 
   const sendTestMessage = () =>
     runTest('test', async () => {
+      // 后端只按库里存的那份发,表单改了没保存时测的是旧地址 / 旧模型,成功了也是假象;按钮已灰掉,这里兜底
+      if (formDirty) return { ok: false, text: '先保存改动,再发测试消息' };
       const r = await debugApi.testConnectionMessage(selectedId!, testMessage);
       return { ok: true, text: r.reply };
     });
@@ -550,7 +552,7 @@ export function ConnectionsDrawer({ connections: shared, notify, onClose, onChan
             <button
               className="btn"
               onClick={sendTestMessage}
-              disabled={!selectedId || busy !== null || !testMessage.trim()}
+              disabled={!selectedId || formDirty || busy !== null || !testMessage.trim()}
             >
               {busy === 'test' && <span className="spinner" />}
               {busy === 'test' ? '发送中…' : '发送测试消息'}
@@ -559,6 +561,7 @@ export function ConnectionsDrawer({ connections: shared, notify, onClose, onChan
           {selectedId === null && (
             <div className="conn-note">先在左侧选中或保存一条连接,才能测试连通性。</div>
           )}
+          {selectedId !== null && formDirty && <div className="conn-note">先保存改动,再发测试消息。</div>}
         </div>
       </div>
       {jev && (

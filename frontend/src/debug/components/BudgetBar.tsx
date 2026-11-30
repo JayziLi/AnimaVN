@@ -21,6 +21,8 @@ export function BudgetBar({ report, value, onChange, range, onRange }: Props) {
   // 输入框里的草稿:聚焦期间不被外部值覆盖,免得打字打到一半被弹回去
   const [text, setText] = useState(value === null ? '' : String(value));
   const focused = useRef(false);
+  // Esc 要放弃改动:blur() 会同步触发 onBlur,那时 commit 拿到的还是改过的草稿(删光了就会把截断关掉),得跳过这一次
+  const cancelling = useRef(false);
 
   useEffect(() => {
     if (!focused.current) setText(value === null ? '' : String(value));
@@ -28,6 +30,10 @@ export function BudgetBar({ report, value, onChange, range, onRange }: Props) {
 
   const commit = () => {
     focused.current = false;
+    if (cancelling.current) {
+      cancelling.current = false;
+      return;
+    }
     // 空或 0 = 逃生门:关掉截断
     const next = parseBudgetInput(text);
     if (next !== undefined) onChange(next);
@@ -65,11 +71,16 @@ export function BudgetBar({ report, value, onChange, range, onRange }: Props) {
           placeholder="关"
           title="整个提示词的 token 上限。0 或清空 = 不截断"
           onChange={(e) => setText(e.target.value)}
-          onFocus={() => (focused.current = true)}
+          onFocus={() => {
+            focused.current = true;
+            // 上次 Esc 的 blur 万一没触发 onBlur,别让这个标记留着吞掉下一次正常提交
+            cancelling.current = false;
+          }}
           onBlur={commit}
           onKeyDown={(e) => {
             if (e.key === 'Enter') e.currentTarget.blur();
             if (e.key === 'Escape') {
+              cancelling.current = true;
               setText(value === null ? '' : String(value));
               e.currentTarget.blur();
             }
