@@ -232,6 +232,9 @@ class ImportContext:
         dup = db.get(TavernCard, g.duplicate_of["id"]) if g.duplicate_of else None
         if dup is not None and decision == "update":
             self.replaced.setdefault(dup.id, {f: copy.deepcopy(getattr(dup, f)) for f in CARD_FIELDS})
+            # JSON 卡多半没带图(酒馆写 "none"):没带图就不动原来的头像,头像在库里只有这一份;PNG 卡照旧换成新图
+            if payload.get("avatar") is None:
+                payload.pop("avatar", None)
             for f, value in payload.items():
                 setattr(dup, f, value)
             db.flush()

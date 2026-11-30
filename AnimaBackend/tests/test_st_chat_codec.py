@@ -161,3 +161,62 @@ def test_non_string_main_chat_is_ignored():
     header = {"user_name": "U", "character_name": "C", "chat_metadata": {"main_chat": ["a"]}}
     parsed = parse_st_jsonl("x", json.dumps(header))
     assert parsed["main_chat"] is None
+
+
+def _lines(*rows) -> str:
+    return "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n"
+
+
+def test_new_sillytavern_header_says_unused_so_names_come_from_the_messages():
+    """新版酒馆存聊天时第一行的名字固定写 'unused'(public/script.js saveChat),真名只在每条消息的 name 里。
+    旁白(extra.type=narrator)、系统消息、隐藏的消息(is_system)不算,它们的 name 是「System」这类"""
+    text = _lines(
+        {"chat_metadata": {"integrity": "x", "tainted": False}, "user_name": "unused", "character_name": "unused"},
+        {"name": "System", "is_user": False, "is_system": False, "mes": "旁白", "extra": {"type": "narrator"}},
+        {"name": "SillyTavern System", "is_user": False, "is_system": True, "mes": "欢迎", "extra": {"type": "welcome"}},
+        {"name": "Seraphina", "is_user": False, "is_system": False, "mes": "你醒了"},
+        {"name": "Ji", "is_user": True, "is_system": False, "mes": "嗯"},
+        {"name": "Seraphina", "is_user": False, "mes": "别动"},
+    )
+
+    parsed = parse_st_jsonl("Seraphina - 2026-11-18@10h00m00s000ms", text)
+
+    assert parsed["character_name"] == "Seraphina"
+    assert parsed["user_name"] == "Ji"
+    assert len(parsed["messages"]) == 5
+
+
+def test_real_names_in_the_header_still_win_over_message_names():
+    """老版酒馆和 AnimaVN 自己导出的文件,第一行写的是真名,照旧以第一行为准"""
+    text = _lines(
+        {"chat_metadata": {}, "user_name": "玩家", "character_name": "Anima"},
+        {"name": "别的名字", "is_user": False, "mes": "你好"},
+        {"name": "旧人设", "is_user": True, "mes": "嗯"},
+    )
+
+    parsed = parse_st_jsonl("x", text)
+
+    assert (parsed["character_name"], parsed["user_name"]) == ("Anima", "玩家")
+
+
+def test_unused_header_and_no_message_names_falls_back_to_empty_and_user():
+    text = _lines(
+        {"chat_metadata": {}, "user_name": "unused", "character_name": "unused"},
+        {"is_user": False, "mes": "你好"},
+        {"is_user": True, "mes": "嗯", "name": "  "},
+    )
+
+    parsed = parse_st_jsonl("x", text)
+
+    assert (parsed["character_name"], parsed["user_name"]) == ("", "User")
+
+
+def test_our_own_export_of_a_chat_without_a_card_comes_back_without_a_card():
+    """AnimaVN 导出没绑卡的对话:第 0 行 character_name 是空串,消息的 name 是兜底的「Character」。导回来还是没卡,别认成叫 Character 的卡"""
+    now = datetime(2026, 2, 3, tzinfo=timezone.utc)
+    chat = SimpleNamespace(user_name="玩家", card_name="", tainted=False)
+    messages = [SimpleNamespace(role="assistant", swipes=["你好"], swipe_id=0, swipe_info=[{}], created_at=now)]
+
+    parsed = parse_st_jsonl("x", chat_to_jsonl(chat, messages, parent_stem=None))
+
+    assert (parsed["character_name"], parsed["user_name"]) == ("", "玩家")

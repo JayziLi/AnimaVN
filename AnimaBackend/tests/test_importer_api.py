@@ -500,6 +500,49 @@ def test_updating_a_duplicate_card_and_undoing_restores_its_old_fields(client, m
     assert sprite_packs_of(client, old) == {"pack_ids": [pack], "current": pack}
 
 
+def test_updating_a_card_from_a_json_card_without_a_picture_keeps_its_avatar(client, make_card):
+    """酒馆导出的 .json 卡没带图(avatar 写 "none"):选「是同一张,更新它」只更新文字,原来的头像留着"""
+    import base64
+
+    avatar = "data:image/png;base64," + base64.b64encode(img("头像")).decode("ascii")
+    old = make_card(name="Seraphina", description="森林守护者", first_mes="你醒了", tags=["旧"], avatar=avatar)["id"]
+    files = {
+        "Seraphina.json": js(
+            {
+                "spec": "chara_card_v2",
+                "spec_version": "2.0",
+                "avatar": "none",
+                "data": {"name": "Seraphina", "description": "森林守护者", "first_mes": "你醒了", "tags": ["新"]},
+            }
+        )
+    }
+    p = plan(client, files)
+    assert group(p, "card")["duplicate_of"]["id"] == old
+    apply(client, p["plan_id"], decisions={"card:1": "update"})
+
+    card = get(client, f"/api/tavern/cards/{old}")
+    assert (card["tags"], card["has_avatar"]) == (["新"], True)
+    r = client.get(f"/api/tavern/cards/{old}/avatar")
+    assert r.status_code == 200 and r.text == avatar
+
+
+def test_a_standalone_lorebook_json_is_not_made_into_a_second_card(client):
+    """和卡一起拖进来的世界书 JSON(顶层有 name、description、entries)不算卡:只建一张 Seraphina,立绘照常绑到她身上"""
+    lorebook = {"name": "Seraphina 的森林", "description": "森林里的设定", "entries": [{"keys": ["森林"], "content": "古老的森林"}]}
+    files = {**seraphina_files(), "Seraphina lorebook.json": js(lorebook)}
+    p = plan(client, files)
+    assert [(g["type"], g["name"], g["owner"]) for g in p["groups"]] == [
+        ("card", "Seraphina", None),
+        ("sprite_pack", "Seraphina", "card:1"),
+    ]
+    assert has_line(p["skipped"], "Seraphina lorebook.json")
+
+    result = apply(client, p["plan_id"])
+    assert [c["name"] for c in get(client, "/api/tavern/cards")] == ["Seraphina"]
+    pack = pack_named(client, "sprite", "Seraphina")
+    assert sprite_packs_of(client, result["card_id"]) == {"pack_ids": [pack["id"]], "current": pack["id"]}
+
+
 # ── 事务 ──
 
 

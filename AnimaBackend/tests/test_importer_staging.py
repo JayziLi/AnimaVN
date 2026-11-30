@@ -357,6 +357,10 @@ def _j(value) -> bytes:
         ("bom.json", b"\xef\xbb\xbf" + _j({"spec": "chara_card_v2"}), "card_json"),
         ("card.txt", _j({"spec": "chara_card_v2"}), "card_json"),  # 扩展名不对也认
         ("name-only.json", _j({"name": "x"}), "other"),
+        # 单独的世界书(V2 character_book 单独导出、Agnai 记忆书)顶层也有 name 和 description,但不是卡
+        ("lorebook.json", _j({"name": "森林", "description": "d", "entries": [{"keys": ["a"], "content": "b"}]}), "other"),
+        ("memory.json", _j({"kind": "memory", "name": "Forest", "description": "d", "entries": []}), "other"),
+        ("st-world.json", _j({"entries": {"0": {"key": ["a"], "content": "b"}}}), "other"),
         ("import.json", _j([{"name": "膝枕", "file": "C:\\x\\默认.jpg", "variants": []}, {"name": "拥抱", "file": "b.jpg"}]), "cg_manifest"),
         ("list.json", _j([{"name": "膝枕"}]), "other"),
         ("empty-list.json", _j([]), "other"),
@@ -365,6 +369,9 @@ def _j(value) -> bytes:
         ("other.json", _j({"封面": ["原神.m4a"]}), "other"),  # 不叫 picks.json
         ("语音参考/picks.json", _j({"ja:微笑": {"no": 1, "local": "a.wav"}}), "other"),  # 语音挑选的 picks.json 不是曲子
         ("refs.json", _j({"character": "刻晴", "refs": [{"emotion": "微笑", "path": "a.wav", "text": "嗯"}]}), "voice_refs"),
+        # 顶层碰巧有 entries 的参考音频清单、曲子分组叫 entries 的 picks.json:世界书那条只拦卡,这两种照旧认
+        ("refs-entries.json", _j({"character": "刻晴", "refs": [], "entries": []}), "voice_refs"),
+        ("picks.json", _j({"entries": ["a.mp3"]}), "bgm_picks"),
         ("broken.json", b'{"spec": "chara_card_v2"', "other"),
         ("nan.json", b'{"name": "x", "first_mes": NaN}', "other"),
     ],

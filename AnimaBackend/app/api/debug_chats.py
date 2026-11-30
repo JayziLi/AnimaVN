@@ -451,7 +451,9 @@ def export_chat(chat_id: str, tree: bool = False, db: Session = Depends(get_db))
             .order_by(DebugChatMessage.idx)
         ).all()
         parent = db.get(DebugChat, c.parent_chat_id) if c.parent_chat_id else None
-        return sanitize_st_filename(c.name) + ".jsonl", chat_to_jsonl(c, msgs, parent.name if parent else None)
+        # main_chat 记的是父对话的文件名(同酒馆):名字里有 / : ? 这类字符时,要和父对话导出的文件名清成同一个
+        parent_stem = sanitize_st_filename(parent.name) if parent else None
+        return sanitize_st_filename(c.name) + ".jsonl", chat_to_jsonl(c, msgs, parent_stem)
 
     if not tree:
         filename, body = render(chat)
@@ -534,14 +536,24 @@ def import_chats(files: list[UploadFile] = File(...), db: Session = Depends(get_
 
     # 回建父指针:main_chat(子 → 父)优先,extra.branches 反链补 parent_message_id
     by_name = {parsed["name"]: chat for parsed, chat, _ in imported}
+    library_stems: dict[str, str] | None = None  # 库里每条对话导出时的文件名 → id,用到才查
     for parsed, chat, _ in imported:
         main = parsed["main_chat"]
         if not main:
             continue
-        parent = by_name.get(main)
+        # 先认这次一起导进来的(名字是文件名,清过 / : 这类字符);修之前导出的 main_chat 写的是没清过的原名,清一下再对
+        parent = by_name.get(main) or by_name.get(sanitize_st_filename(main))
         if parent is None:
             parent = db.scalars(select(DebugChat).where(DebugChat.name == main)).first()
-        if parent is not None:
+        if parent is None:
+            # main_chat 写的是父对话的文件名,库里那条的原名可能带 / : 这类字符,按导出时的文件名再对一次
+            if library_stems is None:
+                library_stems = {}
+                for cid, cname in db.execute(select(DebugChat.id, DebugChat.name)).all():
+                    library_stems.setdefault(sanitize_st_filename(cname), cid)
+            pid = library_stems.get(main)
+            parent = db.get(DebugChat, pid) if pid else None
+        if parent is not None and parent is not chat:
             chat.parent_chat_id = parent.id
 
     for parsed, parent_chat, parent_msg_ids in imported:

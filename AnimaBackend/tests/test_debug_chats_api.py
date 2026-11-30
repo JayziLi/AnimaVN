@@ -480,3 +480,120 @@ def test_jsonl_without_variables_imports_as_empty(client: TestClient):
         files=[("files", ("plain.jsonl", plain.encode(), "application/jsonl"))],
     ).json()
     assert imported[0]["variables"] == {}
+
+
+def test_chat_exported_from_new_sillytavern_lands_on_the_right_card(
+    client: TestClient, make_card
+):
+    """新版酒馆导出的 jsonl 第一行名字都是 'unused':要按消息里的 name 认出卡,导回酒馆时说话人也不能变成 unused"""
+    card = make_card(name="Seraphina")
+    st_file = (
+        '{"chat_metadata":{"integrity":"0b0e","tainted":false},"user_name":"unused","character_name":"unused"}\n'
+        '{"name":"Seraphina","is_user":false,"is_system":false,"send_date":"2026-11-18T10:00:00.000Z","mes":"你醒了",'
+        '"swipes":["你醒了"],"swipe_id":0,"extra":{}}\n'
+        '{"name":"Ji","is_user":true,"is_system":false,"send_date":"2026-11-18T10:00:05.000Z","mes":"嗯","extra":{}}\n'
+    )
+
+    response = client.post(
+        "/api/debug/chats/import",
+        files=[("files", ("Seraphina - 2026-11-18@10h00m00s000ms.jsonl", st_file.encode(), "application/jsonl"))],
+    )
+
+    assert response.status_code == 200
+    chat = response.json()[0]
+    assert chat["card_id"] == card["id"]
+    assert chat["card_name"] == "Seraphina"
+    assert chat["user_name"] == "Ji"
+    listed = client.get("/api/debug/chats", params={"card_id": card["id"]}).json()
+    assert [c["id"] for c in listed] == [chat["id"]]
+    rows = [json.loads(line) for line in client.get(f"/api/debug/chats/{chat['id']}/export").text.splitlines()]
+    assert [r["name"] for r in rows[1:]] == ["Seraphina", "Ji"]
+
+
+def test_tree_export_with_slash_in_card_name_reimports_with_branch_under_the_imported_root(
+    client: TestClient, make_card, make_debug_chat, put_debug_message
+):
+    """卡名里有 / 这类字符时,zip 里的文件名清成了 _,分支第一行的 main_chat 也得写同一个文件名,
+    不然导回来分支会挂到库里原来那条主对话上"""
+    card = make_card(name="Fate/stay night 凛")
+    root = make_debug_chat(name="", card_id=card["id"])
+    put_debug_message(root["id"], "r0", swipes=["你好"])
+    put_debug_message(root["id"], "r1", idx=1, role="assistant", swipes=["嗯"])
+    branch = client.post(f"/api/debug/chats/{root['id']}/branch", json={"message_id": "r0"}).json()
+
+    exported = client.get(f"/api/debug/chats/{branch['id']}/export", params={"tree": "true"})
+    with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
+        entries = {name: archive.read(name) for name in archive.namelist()}
+    root_entry = next(n for n in entries if "Branch" not in n)
+    branch_entry = next(n for n in entries if "Branch" in n)
+    header = json.loads(entries[branch_entry].decode("utf-8").splitlines()[0])
+    assert header["chat_metadata"]["main_chat"] == root_entry.removesuffix(".jsonl")
+
+    imported = client.post(
+        "/api/debug/chats/import",
+        files=[("files", (name, body, "application/jsonl")) for name, body in entries.items()],
+    ).json()
+    by_name = {c["name"]: c for c in imported}
+    new_root = by_name[root_entry.removesuffix(".jsonl")]
+    new_branch = by_name[branch_entry.removesuffix(".jsonl")]
+    assert new_branch["parent_chat_id"] == new_root["id"]
+    assert new_branch["parent_chat_id"] != root["id"]
+
+
+def test_old_zip_whose_main_chat_still_has_the_raw_name_finds_the_imported_root(
+    client: TestClient, make_debug_chat
+):
+    """修之前导出的 zip:main_chat 写的是没清过的原名 A/B,文件名是 A_B。库里另有一条叫 A/B 的对话当干扰项,
+    分支要挂到这次一起导进来的 A_B 上"""
+    decoy = make_debug_chat(name="A/B")
+    root = '{"user_name":"User","character_name":"X","chat_metadata":{}}\n{"is_user":true,"mes":"分支点"}\n'
+    child = (
+        '{"user_name":"User","character_name":"X","chat_metadata":{"main_chat":"A/B"}}\n'
+        '{"is_user":true,"mes":"分支点"}\n'
+    )
+
+    imported = client.post(
+        "/api/debug/chats/import",
+        files=[
+            ("files", ("A_B.jsonl", root.encode(), "application/jsonl")),
+            ("files", ("A_B - Branch #1.jsonl", child.encode(), "application/jsonl")),
+        ],
+    ).json()
+
+    by_name = {c["name"]: c for c in imported}
+    assert by_name["A_B - Branch #1"]["parent_chat_id"] == by_name["A_B"]["id"]
+    assert by_name["A_B - Branch #1"]["parent_chat_id"] != decoy["id"]
+
+
+def test_single_branch_exported_alone_still_finds_its_parent_in_the_library(
+    client: TestClient, make_debug_chat, put_debug_message
+):
+    """只导出一个分支(不带主对话)再导回同一个库:main_chat 现在写清过的文件名,库里那条的原名带 /,也要认得出"""
+    parent = make_debug_chat(name="A/B")
+    put_debug_message(parent["id"], "p0")
+    branch = client.post(f"/api/debug/chats/{parent['id']}/branch", json={"message_id": "p0"}).json()
+
+    exported = client.get(f"/api/debug/chats/{branch['id']}/export")
+    assert json.loads(exported.text.splitlines()[0])["chat_metadata"]["main_chat"] == "A_B"
+
+    imported = client.post(
+        "/api/debug/chats/import",
+        files=[("files", ("A_B - Branch #1.jsonl", exported.content, "application/jsonl"))],
+    ).json()
+    assert imported[0]["parent_chat_id"] == parent["id"]
+
+
+def test_file_whose_main_chat_is_its_own_name_does_not_become_its_own_parent(client: TestClient):
+    """文件改名改成和 main_chat 一样(A/B 清过就是 A_B):不能把自己挂成自己的父对话,
+    不然导出整棵树时往上找根会一直转圈"""
+    body = (
+        '{"user_name":"User","character_name":"X","chat_metadata":{"main_chat":"A/B"}}\n'
+        '{"is_user":true,"mes":"你好"}\n'
+    )
+
+    imported = client.post(
+        "/api/debug/chats/import",
+        files=[("files", ("A_B.jsonl", body.encode(), "application/jsonl"))],
+    ).json()
+
+    assert imported[0]["parent_chat_id"] is None

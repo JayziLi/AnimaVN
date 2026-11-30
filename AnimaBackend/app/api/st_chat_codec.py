@@ -5,6 +5,7 @@ ST 端导入导出就是 jsonl 文件的原始读写 —— 文件本身即契�
 
 ST 行结构(以真实导出为准):
   第 0 行  {user_name, character_name, chat_metadata{tainted, main_chat}}
+           新版酒馆第 0 行的名字固定写 'unused',真名在每条消息的 name 里
   消息行   {name, is_user, is_system, send_date, mes, swipes, swipe_id,
             swipe_info, extra, gen_started, gen_finished}
 
@@ -25,6 +26,8 @@ from typing import Any
 
 _BRANCH_SUFFIX = re.compile(r" - Branch #\d+$")
 _UNSAFE_FILENAME = re.compile(r'[\\/:*?"<>|]')
+# 新版酒馆 saveChat 第 0 行的名字固定写这个,等于没写,要从消息行的 name 里找
+_UNUSED_NAME = "unused"
 
 
 def sanitize_st_filename(name: str) -> str:
@@ -164,6 +167,10 @@ def parse_st_jsonl(name: str, text: str) -> dict:
         "messages": [],
         "branch_links": [],
     }
+    # 消息行里第一个角色 / 玩家的名字:第 0 行没写真名(新版酒馆写 'unused')时拿来认卡
+    first_char: str | None = None
+    first_user: str | None = None
+    char_named = user_named = False
 
     for lineno, line in enumerate(text.splitlines()):
         if not line.strip():
@@ -178,6 +185,9 @@ def parse_st_jsonl(name: str, text: str) -> dict:
         if lineno == 0 and "mes" not in obj:
             parsed["user_name"] = str(obj.get("user_name") or "User")
             parsed["character_name"] = str(obj.get("character_name") or "")
+            # AnimaVN 导出没绑卡的对话,character_name 写的是空串:这是真的没有卡,照旧留空,不去消息里找
+            char_named = "character_name" in obj and parsed["character_name"].strip().lower() != _UNUSED_NAME
+            user_named = str(obj.get("user_name") or "").strip().lower() not in ("", _UNUSED_NAME)
             # 头一行的字段类型不对(手改过的文件)按缺省处理,别让整个导入 500
             metadata = obj.get("chat_metadata")
             if not isinstance(metadata, dict):
@@ -207,6 +217,15 @@ def parse_st_jsonl(name: str, text: str) -> dict:
         if not isinstance(st_swipe_info, list):
             st_swipe_info = []
         message_extra = obj.get("extra") if isinstance(obj.get("extra"), dict) else {}
+
+        # 旁白 / 系统消息(extra.type 有值,酒馆按 system 算)和隐藏的消息(is_system)不拿来认名字,
+        # 它们的 name 是「System」「SillyTavern System」这类
+        speaker = obj.get("name")
+        if isinstance(speaker, str) and speaker.strip() and not obj.get("is_system") and not message_extra.get("type"):
+            if is_user:
+                first_user = first_user or speaker.strip()
+            else:
+                first_char = first_char or speaker.strip()
 
         # Keep one slot per swipe while mapping. Appending only non-empty info
         # would shift metadata left when an earlier swipe has no metadata.
@@ -239,5 +258,11 @@ def parse_st_jsonl(name: str, text: str) -> dict:
             links.append(message_extra["bookmark_link"])
         idx = len(parsed["messages"]) - 1
         parsed["branch_links"].extend((b, idx) for b in links)
+
+    # 第 0 行写了真名(老版酒馆、AnimaVN 自己导出的)照旧以第 0 行为准;没写或写 'unused' 才用消息里的
+    if not char_named:
+        parsed["character_name"] = first_char or ""
+    if not user_named:
+        parsed["user_name"] = first_user or "User"
 
     return parsed

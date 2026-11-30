@@ -2,7 +2,8 @@
 
 kind_of(path) 的结果:
 - card_png    PNG,里面有非空的 chara 或 ccv3 tEXt 块(酒馆卡)
-- card_json   JSON 对象:spec 以 chara_card 开头,或者有 name 且有 description / first_mes(V1 平铺)
+- card_json   JSON 对象:spec 以 chara_card 开头,或者有 name 且有 description / first_mes(V1 平铺);
+              顶层有 entries、又没有卡字段的是单独的世界书,不算
 - image       PNG / JPEG / GIF / WebP(和上传接口收的一样,app/assets/common.py 的 sniff_image_mime)
 - audio       MP3 / AAC / M4A / OGG / WAV / FLAC(同 app/api/scenes.py 的 sniff_audio_mime;ftyp 是 AVIF / HEIC 这类图的除外)
 - cg_manifest JSON 数组,每一项都是带 name 和 file 的对象(「角色素材/<角色>/CG/import.json」)
@@ -37,6 +38,8 @@ Kind = Literal[
 ]
 # 角色包 / 单包清单的 format(同 app/bundle/collect.py 的 FORMAT_BUNDLE / FORMAT_PACK)
 _MANIFEST_FORMATS = {"animavn": "bundle_manifest", "animapack": "pack_manifest"}
+# V1 平铺卡才有、世界书没有的字段
+_V1_CARD_KEYS = ("first_mes", "personality", "scenario", "mes_example")
 
 HEAD = 64
 # 再大的 JSON 不当清单 / 卡读(Risu 那种把图 base64 塞进卡里的也到不了这么大)
@@ -87,7 +90,11 @@ def _json_kind(path: Path) -> Kind:
         spec = value.get("spec")
         if isinstance(spec, str) and spec.startswith("chara_card"):
             return "card_json"
-        if isinstance(value.get("name"), str) and ("description" in value or "first_mes" in value):
+        # 单独的世界书(V2 character_book 单独导出、Agnai 记忆书)顶层也有 name 和 description,但卡的世界书在
+        # data.character_book 里,V1 平铺卡顶层不会有 entries:有 entries 又一个卡字段都没有的不当卡,这次不认。
+        # 只拦卡这一条,参考音频清单 / picks.json 碰巧有 entries 键的照旧往下认
+        lorebook = "entries" in value and not any(k in value for k in _V1_CARD_KEYS)
+        if not lorebook and isinstance(value.get("name"), str) and ("description" in value or "first_mes" in value):
             return "card_json"
         if isinstance(value.get("character"), str) and isinstance(value.get("refs"), list):
             return "voice_refs"
