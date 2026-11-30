@@ -76,3 +76,10 @@ export function userSaid(raw: string): string {
 
 /** 对话区要不要停在你说的那句:生成失败了、而且最后一条还是你说的(没有回复可以翻) */
 export const holdsUserLine = (failed: boolean, lastRole: string | undefined): boolean => failed && lastRole === 'user';
+
+/**
+ * 语音这会儿不念:跳过中、封面盖着,还有生成失败停在你说的那句时 —— 那时空气泡撤掉了,光标退回上一条回复的
+ * 最后一句,对话框里写的却是你的话;不拦的话她会把上一条的最后一句从头再念一遍,每重试失败一次念一遍
+ */
+export const voiceSilent = (o: { skipping: boolean; title: boolean; failedHold: boolean }): boolean =>
+  o.skipping || o.title || o.failedHold;

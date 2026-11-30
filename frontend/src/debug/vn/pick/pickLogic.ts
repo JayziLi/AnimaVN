@@ -86,7 +86,8 @@ export function pickRows(bind: PickBind | undefined, spriteCount: number): PickR
 
 /**
  * 名字下面那一行:只写什么时候、几条(不放角色台词、不写作品名)。
- * 当前这位的时间用游戏里的 lastPlayed,别人的用拉到的那段对话
+ * 当前这位的时间用游戏里的 lastPlayed、条数用游戏里现在这段对话的(给了 currentCount 时),
+ * 别人的用拉到的那段对话 —— 时间和条数说的得是同一段
  */
 export function lastLineText(o: {
   isCurrent: boolean;
@@ -95,9 +96,11 @@ export function lastLineText(o: {
   bind: PickBind | undefined;
   /** 当前这位停在哪个场景(游戏里现在的背景名;设计稿「上次 · 客厅 · 3 周前 · 11 条」);别人的不知道,不写 */
   scene?: string | null;
+  /** 当前这位游戏里现在这段对话有几条(和存档页一样数条目);不给就用拉到的那段 */
+  currentCount?: number;
 }): string {
   const at = o.isCurrent && o.lastPlayed ? o.lastPlayed : (o.bind?.lastChat?.at ?? null);
-  const n = o.bind?.lastChat?.count ?? 0;
+  const n = o.isCurrent && o.currentCount !== undefined ? o.currentCount : (o.bind?.lastChat?.count ?? 0);
   const where = o.isCurrent ? o.scene?.trim() || '' : '';
   if (at) {
     const when = relTime(at);

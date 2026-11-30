@@ -65,6 +65,8 @@ class VoicePlayer {
   private busy = false;
   /** play() 要的那句:好了就放 */
   private wanted: string | null = null;
+  /** 最近一次 want() 要的那几句:reset() / forget() 删掉的句子靠它重新排上 */
+  private lastWant: readonly SpeakRequest[] = [];
   /** 正在解码准备开播的那句,防止同一句被放两遍 */
   private starting: string | null = null;
   private current: { key: string; source: AudioBufferSourceNode } | null = null;
@@ -119,7 +121,8 @@ class VoicePlayer {
    * 接下来要念的几句,当前句在最前。没发出去的旧请求丢掉,已经发出去的照常完成。
    * 流式时每来一个字都会调一次,内容没变就不通知订阅者,免得白白重渲染
    */
-  want(reqs: SpeakRequest[]) {
+  want(reqs: readonly SpeakRequest[]) {
+    this.lastWant = reqs;
     let changed = false;
     const next: string[] = [];
     for (const r of reqs) {
@@ -195,6 +198,9 @@ class VoicePlayer {
     }
     this.set({ failures: 0, lastError: null });
     this.publish();
+    // 删掉的失败句子要是眼下还要念,重新排上。没到暂停时点「重连」,游戏那边要念的句子没变、不会再 want 一次,
+    // 不补的话当前这句一直转圈、自动播放停在这句。暂停时 want 过空表,这里什么也不做,恢复后由游戏重新排
+    this.want(this.lastWant);
   }
 
   /** 停用期间探测语音服务又失败了:只更新原因(比如从「隧道没开」变成「服务没启动」),不动失败计数 */
@@ -204,8 +210,9 @@ class VoicePlayer {
 
   /**
    * 这些声音的设置改了(参数、参考、权重……):内存里合成好的句子作废。视觉小说接着要念的
-   * 由 want() 重新排上(声音列表一刷新,每句怎么念会重算);后端的缓存键跟着设置变,会重新合成。
-   * 正在合成的那句回来时已经不在表里,结果直接扔掉
+   * 先按最近一次要的重新排上;声音列表一刷新,每句怎么念会重算,游戏再 want 一次新的。
+   * 只改了声音附带的素材(声音列表不刷新)时就靠这里补上,不然当前这句一直转圈。
+   * 后端的缓存键跟着设置变,会重新合成。正在合成的那句回来时已经不在表里,结果直接扔掉
    */
   forget(profileIds: ReadonlySet<string>) {
     let changed = false;
@@ -218,6 +225,7 @@ class VoicePlayer {
     if (!changed) return;
     this.queue = this.queue.filter((k) => this.clips.has(k));
     this.publish();
+    this.want(this.lastWant);
   }
 
   /** 离开视觉小说:停掉,没发出去的请求都不要了(已经发出去的照常完成) */
@@ -298,7 +306,13 @@ class VoicePlayer {
   private async startIfReady() {
     const key = this.wanted;
     const ctx = audioBus.context;
-    if (!key || !ctx || this.starting === key || this.current?.key === key) return;
+    if (!key || !ctx || this.starting === key) return;
+    // 已经在念这一段了(翻页不打断时上一句和这句字一样、语音是同一段,或者念到一半关了「翻页停语音」):
+    // 就当是这句的语音,不再等它 —— 不然它念完以后,后台随便哪句合成好时会从头再念一遍
+    if (this.current?.key === key) {
+      this.wanted = null;
+      return;
+    }
     const clip = this.clips.get(key);
     if (!clip?.audio) return;
     this.starting = key;

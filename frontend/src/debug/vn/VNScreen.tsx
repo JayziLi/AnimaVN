@@ -27,7 +27,7 @@ import './vnSkins.css';
 import './vnLine.css';
 import './vnEmbedPaper.css';
 import { newBeatCache, parseBeats, type Beat } from '../core/beats';
-import { buildTimeline, stateAt, type TimelineCtx } from '../core/timeline';
+import { buildTimeline, stateAt, type LineState, type TimelineCtx } from '../core/timeline';
 import {
   cardFaceUrl,
   sceneImageUrl,
@@ -44,7 +44,6 @@ import { currentInfo, currentText, type ChatEntry } from '../lib/chatEntry';
 import { enterHint, enterShouldSend, type EnterKeyMode } from '../lib/chatSettings';
 import type { MacroContext } from '../lib/macros';
 import { useCoarsePointer, useIsMobile } from '../lib/useIsMobile';
-import { resolveByLabel } from '../plugins/common';
 import {
   emotionCandidates,
   emotionListRef,
@@ -63,7 +62,6 @@ import { playTypeSound, preloadTypeSound } from './typeSound';
 import {
   backgroundsOf,
   bgmsOf,
-  cgsOf,
   cgVariantsOf,
   titleBgmOf,
   type SceneState,
@@ -99,6 +97,9 @@ import { voicePlayer } from './voice';
 import { GameIcon } from './ui/GameIcon';
 import { Switch } from './ui/Switch';
 import { echoHoldMs, playerSaid } from './echo';
+import { replyAfter } from './between';
+import { gateLists, prefetchTargets } from './prefetchPlan';
+import { menuEscStep } from './menuEsc';
 import { PopWindow } from './ui/PopWindow';
 import type { HistoryData } from './history/logic';
 import { ModelWindowBody, type ModelQuick } from './ModelWindow';
@@ -121,7 +122,6 @@ import {
   type StackLayer,
 } from './stackedLayers';
 import { imageRatio, isSettled, loadImage, useAssetGate, useSettledView, type GateItem } from './assetGate';
-import { spriteForMood, type TitleMood } from './titleArt';
 import type { FormsState, VnIllustrationContext, VnIllustrations } from '../plugins/cartridges';
 import { DEFAULT_SWITCHES, type PluginSwitches } from '../plugins/switches';
 import { formButton } from '../plugins/forms';
@@ -132,7 +132,7 @@ import { VNPick } from './VNPick';
 import { LineMenu } from './LineMenu';
 import { ModelError } from './ModelError';
 import { warmExtraFonts } from './fontWarm';
-import { holdsUserLine, userSaid, type GenFail } from './genFail';
+import { holdsUserLine, userSaid, voiceSilent, type GenFail } from './genFail';
 import { MOTION, useFadeLayer, useReducedMotion } from './ui/motion';
 import { toastPlace } from './ui/notice';
 import { ToastStack, type ToastItem } from './ui/PaperToast';
@@ -145,10 +145,6 @@ import {
   type VNSettings,
 } from './vnSettings';
 
-/** 封面一露出来就看得到的表情(待机):进封面前必须下好 */
-const TITLE_FIRST: TitleMood[] = ['idle'];
-/** 悬停菜单、点一下才换的表情:排在「尽量等」的最前面,封面上没下好时先留着旧表情 */
-const TITLE_LATER: TitleMood[] = ['continue', 'new', 'load', 'config', 'exit', 'poke'];
 /** 进之前必须下好往后几句要用的表情和背景(用户:「封面和前几个对话的素材要准备好」) */
 const AHEAD_LINES = 4;
 // 设置页里插图卡带那一页的 key
@@ -918,16 +914,7 @@ export function VNScreen({
 
   // 翻回历史往下看:一条回复读完,后面是当时玩家发的话 —— 一句句弹成选项(让人看到当时
   // 说了什么),点了接着看下一条回复。最新那条后面没有回复,不弹
-  const between = useMemo(() => {
-    const said: string[] = [];
-    for (let i = beatIndex + 1; beatIndex >= 0 && i < beats.length; i++) {
-      const b = beats[i];
-      if (b.parsed) return { said, next: b };
-      const t = playerSaid(b.raw);
-      if (t) said.push(t);
-    }
-    return { said: [] as string[], next: null as Beat | null };
-  }, [beats, beatIndex]);
+  const between = useMemo(() => replyAfter(beats, beatIndex, lastAssistantIndex), [beats, beatIndex, lastAssistantIndex]);
   // 正在弹第几句;记着是哪一句之后弹的,光标一动就失效
   const [userStep, setUserStep] = useState<{ key: string; i: number } | null>(null);
   const userChoice = userStep?.key === typeKey ? (between.said[userStep.i] ?? null) : null;
@@ -1158,49 +1145,29 @@ export function VNScreen({
   }, [picking]);
   const titleBgm = useMemo(() => titleBgmOf(sceneAssets, titleBgmId), [sceneAssets, titleBgmId]);
 
-  // ---- 素材等待页:封面和接下来几句要用的图到齐才露画面,其余的最多等 4 秒(assetGate.ts) ----
+  // ---- 素材等待页:封面和接下来几句要用的图到齐才露画面,其余的最多等 4 秒(assetGate.ts);等哪些见 prefetchPlan.ts ----
 
   const packId = sprites[0]?.pack_id;
-  const gateItems = useMemo(() => {
-    const must = new Map<string, GateItem>();
-    const nice = new Map<string, GateItem>();
-    const add = (to: Map<string, GateItem>, src: string | null | undefined, kind: string) => {
-      if (src && !must.has(src) && !to.has(src)) to.set(src, { src, kind });
-    };
-    const spriteSrc = (s: PackSprite | null | undefined) => (s ? spriteImageUrl(s) : null);
-    // 封面左边的头像圈:几 KB 一个,排最前(地址和 VNTitle 里的一样)
-    if (title) {
-      for (const c of cards) add(must, cardFaceUrl(c.id, 128, c.id === currentCardId ? packId : undefined), '头像');
-    }
-    // 眼下这一句的背景、表情和 CG
-    add(must, bgView.src, '背景');
-    add(must, spriteView.src, '立绘');
-    add(must, cgView.src, 'CG');
+  const gateItems: { must: GateItem[]; nice: GateItem[] } = useMemo(() => {
     // 往后 AHEAD_LINES 句的画面直接读时间线(表情形态换算过、CG 过了形态门、那一帧挑好了):
     // 这条回复剩的不够,接着读下一条回复(和 between.next 是同一条)开头那几句。
     // 更远的不等(开场白里常常换七八种表情,一张就上 MB),排在「尽量等」里
-    const look = (index: number, ln: number) => {
-      const st = stateAt(timeline, index, ln);
-      add(must, spriteSrc(sprites.find((s) => s.label === st.shownLabel)), '立绘');
-      add(must, st.scene.bg ? sceneImageUrl(st.scene.bg) : null, '背景');
-      // 只等这句显示的那一帧;同一张构图的其余差分换表情时才用,在「尽量等」里
-      add(must, st.cgFrame ? sceneImageUrl(st.cgFrame) : null, 'CG');
-      for (const v of st.scene.cg ? cgVariantsOf(sceneAssets, st.scene.cg.id) : []) add(nice, sceneImageUrl(v), 'CG');
-    };
-    for (let ln = line + 1; ln < lines.length && ln <= line + AHEAD_LINES; ln++) look(beatIndex, ln);
+    const ahead: LineState[] = [];
+    for (let ln = line + 1; ln < lines.length && ln <= line + AHEAD_LINES; ln++) ahead.push(stateAt(timeline, beatIndex, ln));
     const left = Math.max(0, lines.length - 1 - line);
     const nextIndex = left < AHEAD_LINES && between.next ? beats.indexOf(between.next, beatIndex + 1) : -1;
-    for (let ln = 0; nextIndex >= 0 && ln < AHEAD_LINES - left; ln++) look(nextIndex, ln);
-    // 封面第一眼就看得到的表情;悬停、点一下才换的排在「尽量等」最前面
-    if (title) {
-      for (const mood of TITLE_FIRST) add(must, spriteSrc(spriteForMood(sprites, mood)), '立绘');
-      for (const mood of TITLE_LATER) add(nice, spriteSrc(spriteForMood(sprites, mood)), '立绘');
-    }
-    // 其余的:这个包的全部表情、场景包里的全部背景
-    for (const s of sprites) add(nice, spriteSrc(s), '立绘');
-    for (const a of backgroundsOf(sceneAssets)) add(nice, sceneImageUrl(a), '背景');
-    return { must: [...must.values()], nice: [...nice.values()] };
-  }, [bgView.src, spriteView.src, cgView.src, timeline, beats, beatIndex, line, lines.length, between.next, sprites, sceneAssets, title, cards, currentCardId, packId]);
+    for (let ln = 0; nextIndex >= 0 && ln < AHEAD_LINES - left; ln++) ahead.push(stateAt(timeline, nextIndex, ln));
+    return gateLists({
+      title,
+      // 封面左边的头像圈(地址和 VNTitle 里的一样)
+      faces: title ? cards.map((c) => cardFaceUrl(c.id, 128, c.id === currentCardId ? packId : undefined)) : [],
+      now: { bg: bgView.src, sprite: spriteView.src, cg: cgView.src },
+      ahead,
+      sprites,
+      sceneAssets,
+      switches: { sprite: switches.sprite, bg: switches.bg, cg: switches.cg },
+    });
+  }, [bgView.src, spriteView.src, cgView.src, timeline, beats, beatIndex, line, lines.length, between.next, sprites, sceneAssets, title, cards, currentCardId, packId, switches.sprite, switches.bg, switches.cg]);
   const gate = useAssetGate(`${currentCardId ?? ''}|${packId ?? ''}`, assetsReady && !loading, gateItems.must, gateItems.nice);
   // 等待页:没到齐 180ms 以后才露(有缓存时不闪),露了至少停 0.7 秒(一闪而过像出错)
   const gateVeil = useLoadingVeil(!gate.ready);
@@ -1230,32 +1197,15 @@ export function VNScreen({
     bgmPlayer.play(firstLoad ? null : bgmUrl);
   }, [bgmUrl, firstLoad]);
 
-  // 当前这条回复里点到的背景和曲子提前下载:翻到那一句时直接切,不用等
+  // 当前这条回复里点到的背景和曲子提前下载:翻到那一句时直接切,不用等。插件开关关掉的那一路不下(prefetchPlan.ts)
   const upcoming = beat?.parsed?.hits;
   useEffect(() => {
-    for (const h of upcoming ?? []) {
-      if (h.kind === 'bg') {
-        const bg = resolveByLabel(h.label, backgroundsOf(sceneAssets));
-        const url = bg && sceneImageUrl(bg);
-        if (url) void loadImage(url);
-        const def = bg?.bgm_id ? sceneAssets.find((a) => a.id === bg.bgm_id) : null;
-        const defUrl = def && sceneImageUrl(def);
-        if (defUrl) bgmPlayer.prefetch(defUrl);
-      } else if (h.kind === 'bgm') {
-        const m = resolveByLabel(h.label, bgmsOf(sceneAssets));
-        const url = m && sceneImageUrl(m);
-        if (url) bgmPlayer.prefetch(url);
-      } else if (h.kind === 'cg') {
-        // CG 和它的差分都先下:翻到那句、换表情时直接切
-        const found = resolveByLabel(h.label, cgsOf(sceneAssets));
-        const cg = found && cgOkHere(found) ? found : null;
-        for (const a of cg ? [cg, ...cgVariantsOf(sceneAssets, cg.id)] : []) {
-          const url = sceneImageUrl(a);
-          if (url) void loadImage(url);
-        }
-      }
+    const on = { bg: switches.bg, bgm: switches.bgm, cg: switches.cg };
+    for (const it of prefetchTargets(upcoming ?? [], sceneAssets, on, cgOkHere)) {
+      if (it.kind === 'bgm') bgmPlayer.prefetch(it.url);
+      else void loadImage(it.url);
     }
-  }, [upcoming, sceneAssets, cgOkHere]);
+  }, [upcoming, sceneAssets, cgOkHere, switches.bg, switches.bgm, switches.cg]);
 
   // 立绘预加载在上面的等待页里:眼下要用的先下,其余的排在后面
   // ---- 界面状态 ----
@@ -1391,7 +1341,7 @@ export function VNScreen({
     plans: voicePlans,
     line,
     lineKey: typeKey,
-    silent: skipping || title,
+    silent: voiceSilent({ skipping, title, failedHold }),
     warmupId: voiceCast.main?.id ?? null,
     probeConnectionId: voiceCast.main?.connection_id ?? null,
     interrupt: settings.voiceInterrupt,
@@ -1616,11 +1566,19 @@ export function VNScreen({
       return;
     }
     if (failedHold) return;
-    if (!beat || !current) return;
+    if (!beat) return;
     // 当时玩家发的话:点哪里都算选中,接着弹下一句,或者去下一条回复
     if (userChoice !== null && userStep) {
       if (userStep.i + 1 < between.said.length) setUserStep({ key: typeKey, i: userStep.i + 1 });
       else continueToNext();
+      return;
+    }
+    // 光标落在切不出句子的旧回复上(从存档、历史直接跳到这条):后面还有回复就接着往下读,别卡在这儿
+    if (!current) {
+      if (canContinue) {
+        if (between.said.length > 0) setUserStep({ key: typeKey, i: 0 });
+        else continueToNext();
+      }
       return;
     }
     if (jevGated) {
@@ -1683,7 +1641,13 @@ export function VNScreen({
   // 跳过:连打带翻(当时玩家发的话直接选掉),翻到最新那条回复的最后一句自己停 —— 翻回历史时读过的
   // 一路跳过去
   useEffect(() => {
-    if (!skipping || busyOverlay || !hasCurrent) return;
+    if (!skipping || busyOverlay) return;
+    // 光标停在没有句子的条目上(最新一条只写了个标签就停了):没得跳,自己停,不然「跳过中」一直挂着、语音一直不念。
+    // 还在写第一句的等它写出来
+    if (!hasCurrent) {
+      if (!streaming && skip) setSkip(false);
+      return;
+    }
     const more = (hasNext && lineComplete) || canContinue || userChoice !== null;
     if (typedDone && !more) {
       if (!streaming && skip) setSkip(false);
@@ -1721,9 +1685,11 @@ export function VNScreen({
           return;
         }
         if (menu) {
-          // 菜单里的输入框:Esc 先只是退出输入框,再按一次才关菜单(菜单盖在封面上时,关了就回封面)
-          if (isTextField(e.target)) (e.target as HTMLElement).blur();
-          else closeMenuRef.current();
+          // 菜单里的输入框:Esc 先只是退出输入框,再按一次才关菜单(菜单盖在封面上时,关了就回封面);
+          // 历史页先关大图、退出编辑(menuEsc.ts)。用 menu 不用 shownMenu:淡出时 menu 已经是 null,进不来
+          const step = menuEscStep(isTextField(e.target), menu, () => logEsc.current?.() ?? false);
+          if (step === 'blur') (e.target as HTMLElement).blur();
+          else if (step === 'close') closeMenuRef.current();
           return;
         }
         // 封面上没开菜单:已经是最外层,Esc 不做事(一层一层退,层数退完了)
@@ -1911,8 +1877,9 @@ export function VNScreen({
         ? stored.slice(0, plain.ends[line]).trimEnd()
         : b.raw.slice(0, parsed.ends[line]).trimEnd();
     };
-    if (!onLatest && beat?.parsed && lines.length > 0) {
-      // 翻回历史、在旧的位置开口:从这里分出一条新的故事线,原来的对话留在存档里
+    if (!onLatest && beat?.parsed) {
+      // 翻回历史、在旧的位置开口:从这里分出一条新的故事线,原来的对话留在存档里。
+      // 停在一条切不出句子的旧回复上也一样(keepUpTo 给空串,新故事线里撤掉那条),和输入框写的「分出新的故事线」一致
       onBranch(text, beat.entry.id, keepUpTo(beat, beat.parsed));
     } else if (onLatest && latest?.parsed && (streaming || hasNext)) {
       // 最新这条还没读完就开口了:这条回复只留到玩家看到的这句为止
@@ -3052,8 +3019,9 @@ export function VNScreen({
           onImport={onImportCard}
           onExport={onExportCard}
           freshId={freshCardId}
-          // 名字下面那行「上次 · 客厅 · …」:当前这位现在停在的场景
+          // 名字下面那行「上次 · 客厅 · …」:当前这位现在停在的场景;条数用现在这段对话的(和存档页一样数条目)
           currentScene={titleHome.label}
+          currentCount={entries.length}
           // 右边每条素材的「更多」:换成她(不是当前这位的话)再开菜单停在管这一样的页
           onMore={(kind, id) => {
             setPicking(false);

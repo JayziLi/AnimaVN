@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { errorMain, errorTitle, firstLine, holdsUserLine, userSaid } from './genFail';
+import { errorMain, errorTitle, firstLine, holdsUserLine, userSaid, voiceSilent } from './genFail';
 
 describe('errorTitle', () => {
   // 后端现在给的是英文原话
@@ -76,5 +76,16 @@ describe('holdsUserLine', () => {
     expect(holdsUserLine(true, 'assistant')).toBe(false);
     expect(holdsUserLine(false, 'user')).toBe(false);
     expect(holdsUserLine(true, undefined)).toBe(false);
+  });
+});
+
+describe('voiceSilent', () => {
+  it('生成失败、对话区停在你说的那句时不念:光标退回上一条回复的最后一句,不能把那句再念一遍', () => {
+    expect(voiceSilent({ skipping: false, title: false, failedHold: true })).toBe(true);
+  });
+  it('跳过中、封面盖着时不念;都没有才念', () => {
+    expect(voiceSilent({ skipping: true, title: false, failedHold: false })).toBe(true);
+    expect(voiceSilent({ skipping: false, title: true, failedHold: false })).toBe(true);
+    expect(voiceSilent({ skipping: false, title: false, failedHold: false })).toBe(false);
   });
 });

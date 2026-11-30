@@ -96,6 +96,14 @@ describe('lastLineText:名字下面那一行,只写时间和条数', () => {
     expect(lastLineText({ isCurrent: false, hasLastChat: true, lastPlayed: null, bind: undefined })).toBe('有上次的对话');
     expect(lastLineText({ isCurrent: false, hasLastChat: false, lastPlayed: null, bind: undefined })).toBe('还没开始');
   });
+  it('当前这位的条数用游戏里现在这段对话的:读了另一个短存档以后,不再写以前那段的条数', () => {
+    const bind = { ...EMPTY_BIND, lastChat: { at: ago(3600000), count: 40 } };
+    expect(lastLineText({ isCurrent: true, hasLastChat: true, lastPlayed: ago(5 * 60000), bind, currentCount: 5 })).toBe(
+      '上次 · 5 分钟前 · 5 条',
+    );
+    // 别人的照旧用拉到的那段
+    expect(lastLineText({ isCurrent: false, hasLastChat: true, lastPlayed: null, bind, currentCount: 5 })).toBe('上次 · 1 小时前 · 40 条');
+  });
   it('hasPlayed:正在玩的、有上次对话的都写「继续」', () => {
     expect(hasPlayed(true, false)).toBe(true);
     expect(hasPlayed(false, true)).toBe(true);

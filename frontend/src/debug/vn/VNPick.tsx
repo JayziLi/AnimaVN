@@ -15,7 +15,7 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { spriteImageUrl, spriteThumbUrl } from '../lib/api';
-import { cachedPickDetails, hasPickDetail, loadPickDetail, type PickDetail as Detail } from './pickDetail';
+import { cachedPickDetails, refreshPickDetails, type PickDetail as Detail } from './pickDetail';
 import { PickIcon } from './pick/PickIcon';
 import { PickTile } from './pick/PickTile';
 import { loadPickBind, loadPickGlobals, type PickGlobals } from './pick/pickBind';
@@ -48,6 +48,8 @@ interface Props {
   freshId?: string | null;
   /** 当前这位停在哪个场景:名字下面那行「上次 · 客厅 · 3 周前 · 11 条」 */
   currentScene?: string | null;
+  /** 当前这位游戏里现在这段对话有几条(那行的「11 条」;不给就用卡上记的上次对话) */
+  currentCount?: number;
 }
 
 /** 大立绘:电脑照设计稿 kit/pick.js 的 HERO_POSE,手机照 phone.js 的 PICK_POSE(下沿别露出半空的切边) */
@@ -85,6 +87,7 @@ export function VNPick({
   onMore,
   freshId = null,
   currentScene = null,
+  currentCount,
 }: Props) {
   const [details, setDetails] = useState<Map<string, Detail>>(cachedPickDetails);
   const [cur, setCur] = useState<string | null>(
@@ -104,7 +107,8 @@ export function VNPick({
     }
   }
   const [globals, setGlobals] = useState<PickGlobals | null>(null);
-  const [binds, setBinds] = useState<Map<string, PickBind>>(() => new Map());
+  // 每张卡拉到的那几条,连同拉的时候卡上记的上次对话(换了就重拉)
+  const [binds, setBinds] = useState<Map<string, { chat: string | null; bind: PickBind }>>(() => new Map());
 
   const rootRef = useRef<HTMLDivElement>(null);
   const box = useBoxSize(rootRef);
@@ -113,24 +117,25 @@ export function VNPick({
   const theme = usePaperTheme();
   const paper = popThemeClass(theme);
 
-  // 先拉选中的那位,再四个一批拉其他人
+  // 这次进选角页已经换上新的那些卡。卡列表一换(没立绘的卡头像一张张下好、选角页开着时导入了一张)
+  // 下面那个就重跑,换上过的别再从头拉一遍,只拉新冒出来的
+  const refreshed = useRef(new Set<string>());
+  // 先拉选中的那位,再四个一批拉其他人。拉过的首帧用缓存画,这里照样重拉一遍换上:
+  // 游戏里换了立绘包、读了别的档、改了卡,缓存里那份就旧了(立绘、张数、上次对话、资料)
   useEffect(() => {
     let alive = true;
-    const ids = cards.map((c) => c.id).filter((id) => !hasPickDetail(id));
-    if (cur && ids.includes(cur)) ids.unshift(...ids.splice(ids.indexOf(cur), 1));
-    void (async () => {
-      for (let i = 0; i < ids.length && alive; i += 4) {
-        await Promise.all(
-          ids.slice(i, i + 4).map((id) =>
-            loadPickDetail(id).then((d) => {
-              if (!alive) return;
-              setDetails((m) => new Map(m).set(id, d));
-              if (!d.sprite) onWantAvatar(id);
-            }),
-          ),
-        );
-      }
-    })();
+    void refreshPickDetails(
+      cards.map((c) => c.id),
+      {
+        first: cur,
+        done: refreshed.current,
+        alive: () => alive,
+        apply: (id, d) => {
+          setDetails((m) => new Map(m).set(id, d));
+          if (!d.sprite) onWantAvatar(id);
+        },
+      },
+    );
     return () => {
       alive = false;
     };
@@ -156,11 +161,12 @@ export function VNPick({
   }, [freshId]);
 
   const d = cur ? details.get(cur) : undefined;
-  // 选中的那位:等她的卡读到了(要里面记的上次对话)再拉她绑着的东西
+  // 选中的那位:等她的卡读到了(要里面记的上次对话)再拉她绑着的东西;重拉回来的卡上记的上次对话换了(读过别的档)再拉一次
   useEffect(() => {
-    if (!cur || !globals || !d || binds.has(cur)) return;
+    const chat = d?.card?.last_chat_id ?? null;
+    if (!cur || !globals || !d || binds.get(cur)?.chat === chat) return;
     let alive = true;
-    void loadPickBind(cur, d.card?.last_chat_id ?? null, globals).then((b) => alive && setBinds((m) => new Map(m).set(cur, b)));
+    void loadPickBind(cur, chat, globals).then((b) => alive && setBinds((m) => new Map(m).set(cur, { chat, bind: b })));
     return () => {
       alive = false;
     };
@@ -211,8 +217,10 @@ export function VNPick({
   const glass = useSceneGlass(theme === 'glass', bg);
   const isCurrent = cur === currentCardId;
   const played = shown ? hasPlayed(isCurrent, shown.hasLastChat) : false;
-  const bind = cur ? binds.get(cur) : undefined;
-  const last = shown ? lastLineText({ isCurrent, hasLastChat: shown.hasLastChat, lastPlayed, bind, scene: currentScene }) : '';
+  const bind = cur ? binds.get(cur)?.bind : undefined;
+  const last = shown
+    ? lastLineText({ isCurrent, hasLastChat: shown.hasLastChat, lastPlayed, bind, scene: currentScene, currentCount })
+    : '';
   const rows = pickRows(bind, d?.spriteCount ?? 0);
   const greetings = d?.card ? [d.card.first_mes, ...(d.card.alternate_greetings ?? [])].filter((g) => g.trim()) : [];
 

@@ -79,3 +79,44 @@ describe('speak timeout', () => {
     expect((err as Error).message).toBe('声音不存在');
   });
 });
+
+describe('重连 / 换了声音的设置以后,当前这句会重新去合成', () => {
+  const ok = { audio: new ArrayBuffer(8), cache: 'miss' as const, emotion: '平静', mode: 'ref' as const, ms: 1 };
+  // 第 i 句现在是什么状态
+  const stateOf = (i: number) =>
+    [...voice.voicePlayer.getSnapshot().clips].find(([k]) => k.endsWith(`第 ${i} 句`))?.[1].state;
+
+  it('失败了一两次(还没到暂停)点「重连」:失败的那句清掉以后重新请求,不会一直转圈', async () => {
+    const speak = vi.spyOn(api.debugApi, 'speak').mockRejectedValue(new api.ApiError('连不上语音服务', 503));
+    // 每个用例用别的台词:播放器是单例,上一个用例合成好的句子还留在内存里
+    voice.voicePlayer.want([line(20)]);
+    await vi.waitFor(() => expect(stateOf(20)).toBe('error'));
+    expect(voice.voicePlayer.getSnapshot().failures).toBe(1);
+    // 语音服务开起来了,点「重连」
+    speak.mockResolvedValue(ok);
+    voice.voicePlayer.reset();
+    await vi.waitFor(() => {
+      expect(speak).toHaveBeenCalledTimes(2);
+      expect(stateOf(20)).toBe('ready');
+    });
+  });
+
+  it('这个声音的设置改了(forget):合成好的那句作废,接着要念的重新排上', async () => {
+    const speak = vi.spyOn(api.debugApi, 'speak').mockResolvedValue(ok);
+    voice.voicePlayer.want([line(21)]);
+    await vi.waitFor(() => expect(stateOf(21)).toBe('ready'));
+    voice.voicePlayer.forget(new Set(['p']));
+    await vi.waitFor(() => {
+      expect(speak).toHaveBeenCalledTimes(2);
+      expect(stateOf(21)).toBe('ready');
+    });
+  });
+
+  it('眼下没有要念的句子(没进游戏、已经离开)时,reset / forget 不发请求', async () => {
+    const speak = vi.spyOn(api.debugApi, 'speak').mockResolvedValue(ok);
+    voice.voicePlayer.reset();
+    voice.voicePlayer.forget(new Set(['p']));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(speak).not.toHaveBeenCalled();
+  });
+});
