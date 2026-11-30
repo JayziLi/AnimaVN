@@ -83,7 +83,7 @@ export interface ReplyRow {
   key: string;
   entryId: string;
   raw: string;
-  /** 能不能改:回复还在生成时不行 */
+  /** 能不能改:这条还在写时不行(在生成别的回复时照样能改) */
   editable: boolean;
   current: boolean;
 }
@@ -99,8 +99,6 @@ export interface RowOptions {
   expand: (entry: ChatEntry) => string;
   /** 摘掉标签的正文(没切出句子的回复用) */
   plain: (shown: string) => string;
-  /** 正在生成:原文不给改 */
-  sending: boolean;
 }
 
 const lineRole = (ln: VNLine): LineRole => (ln.player ? 'player' : ln.speaker ? 'char' : 'narr');
@@ -119,7 +117,7 @@ export function entryRows(entry: ChatEntry, o: RowOptions): HistoryRow[] {
   if (showsRaw(id, o)) {
     const raw = currentText(entry);
     if (!raw.trim()) return [];
-    return [{ kind: 'reply', key: id, entryId: id, raw, editable: !entry.streaming && !o.sending, current: cur >= 0 }];
+    return [{ kind: 'reply', key: id, entryId: id, raw, editable: !entry.streaming, current: cur >= 0 }];
   }
   const got = o.data.of(entry);
   if (!got || got.lines.length === 0) {

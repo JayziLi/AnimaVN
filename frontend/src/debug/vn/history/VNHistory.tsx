@@ -6,7 +6,8 @@
  * - 她的回复里:她的台词不再写名字;别人的台词写名字;AI 替你写的那句写你的名字 + 「AI 写的」;旁白字浅一点
  * - 最后一条回复有几版时,名字后面 ‹ 2/3 › 换版本(游戏跟着从那一版第一句开始播)
  * - 每条消息开头那行右边(10-31,和调试台一样;一直在):改 · 从这里分支 · 删(点一下变「再点一次删」)。
- *   改 = 你说的话、她的回复都能改(她的回复改的是原文);删 = 只删这一条,最后一条回复有几版时只删正在看的这版
+ *   改 = 你说的话、她的回复都能改(她的回复改的是原文);删 = 只删这一条,最后一条回复有几版时只删正在看的这版。
+ *   生成回复时(11-20,和酒馆一样)只锁正在写的那条,别的照样能改、能删;分支、换版本要等写完。生成中改完不跳回去,只写「改过」
  * - 每句右边:重听 / 重新生成(要念的句子)· 回到这里(10-31 起每句不再单独放「原文」,看原文用页头的「显示原文」)
  * - 「显示原文」= 模型回来的原文(一个字不删,标签和宏露成浅色小字):点一下就地改,保存后从第一处改过的那句开始播
  * - 打开时「现在」那句放在正中间(它后面还没播到的句子变淡);现在就是最后一句时贴底
@@ -91,7 +92,7 @@ export interface VNHistoryProps {
   charAvatar?: string | null;
   /** 你的头像:玩家人设的头像(和调试台一样);没有就是名字章 */
   userAvatar?: string | null;
-  /** 在生成回复:原文先不给改、版本先不给换 */
+  /** 在生成回复:版本先不给换、分支先不给分;改完不跳回去(正在写的那条本来就不给改 / 删) */
   sending: boolean;
   /** 回到这一句:关掉菜单 / 小窗口,游戏翻回去 */
   onJump: (entryId: string, line: number) => void;
@@ -121,11 +122,11 @@ interface Editing {
   swipe: number;
 }
 
-/** 「改原文」进来的那条:还在、是她的回复、写完了、没在等回复才能改;改不了就 null(照常停在「现在」那句) */
-function firstEdit(entries: readonly ChatEntry[], id: string | null | undefined, sending: boolean): { at: number; ed: Editing } | null {
+/** 「改原文」进来的那条:还在、是她的回复、写完了才能改(在生成别的回复也行);改不了就 null(照常停在「现在」那句) */
+function firstEdit(entries: readonly ChatEntry[], id: string | null | undefined): { at: number; ed: Editing } | null {
   const at = id ? entries.findIndex((e) => e.id === id) : -1;
   const e = at >= 0 ? entries[at] : null;
-  if (!e || e.role === 'user' || e.streaming || sending) return null;
+  if (!e || e.role === 'user' || e.streaming) return null;
   return { at, ed: { id: e.id, draft: currentText(e), caret: null, err: '', swipe: e.swipeIndex } };
 }
 
@@ -153,7 +154,7 @@ export function VNHistory(p: VNHistoryProps) {
   const openCls = (key: string) => (phone && openRow === key ? ' open' : '');
   const nowAt = data.at ? entries.findIndex((e) => e.id === data.at?.entryId) : -1;
   // 一打开就在改的那条(游戏里「改原文」进来的):第一帧就是打字框,不闪一下列表
-  const [opening] = useState(() => firstEdit(entries, p.editFirst, p.sending));
+  const [opening] = useState(() => firstEdit(entries, p.editFirst));
   const [count, setCount] = useState(() => openCount(entries, opening?.at ?? null, nowAt));
   const [editing, setEditing] = useState<Editing | null>(opening?.ed ?? null);
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -165,8 +166,8 @@ export function VNHistory(p: VNHistoryProps) {
   editingRef.current = editing;
   const bigRef = useRef(big);
   bigRef.current = big;
-  /** 存了但新的句子还没回来:回来以后比对,从第一处改过的那句开始播 */
-  const pending = useRef<{ id: string; text: string; old: LogLines | null; fromGame: boolean } | null>(null);
+  /** 存了但新的句子还没回来:回来以后比对,从第一处改过的那句开始播(jump = 存的时候没在生成;在生成就不跳,接着等新回复) */
+  const pending = useRef<{ id: string; text: string; old: LogLines | null; fromGame: boolean; jump: boolean } | null>(null);
   const atBottom = useRef(true);
   const anchor = useRef<{ id: string; off: number } | null>(null);
   const grow = useRef<{ h: number } | null>(null);
@@ -182,7 +183,7 @@ export function VNHistory(p: VNHistoryProps) {
   const editFirst = useRef(p.editFirst ?? null);
   editFirst.current = p.editFirst ?? null;
   useLayoutEffect(() => {
-    const first = firstEdit(entries, editFirst.current, p.sending);
+    const first = firstEdit(entries, editFirst.current);
     setCount(openCount(entries, first?.at ?? null, nowAt));
     // 同一条已经在改(第一帧给的)就别重新给,打了的字留着
     setEditing((cur) => (first ? (cur?.id === first.ed.id ? cur : first.ed) : null));
@@ -224,7 +225,7 @@ export function VNHistory(p: VNHistoryProps) {
       cancelAnimationFrame(raf);
       for (const t of USER_EVENTS) el.removeEventListener(t, stop);
     };
-    // 只在打开 / 换对话时摆一次;entries / sending / nowAt 是那一刻的
+    // 只在打开 / 换对话时摆一次;entries / nowAt 是那一刻的
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.chatKey, hasEntries]);
 
@@ -297,7 +298,7 @@ export function VNHistory(p: VNHistoryProps) {
   const entryOf = (id: string) => entries.find((e) => e.id === id);
   const startEdit = (id: string, caret: number | null) => {
     const e = entryOf(id);
-    if (!e || e.streaming || p.sending) return;
+    if (!e || e.streaming) return;
     setEditing({ id, draft: currentText(e), caret, err: '', swipe: e.swipeIndex });
   };
   const cancelEdit = () => setEditing(null);
@@ -317,7 +318,7 @@ export function VNHistory(p: VNHistoryProps) {
     const stale = staleEdit(ed.swipe, e);
     if (stale) return setEditing({ ...ed, err: stale });
     if (!ed.draft.trim()) return setEditing({ ...ed, err: '不能是空的' });
-    pending.current = { id: ed.id, text: ed.draft, old: data.of(e), fromGame };
+    pending.current = { id: ed.id, text: ed.draft, old: data.of(e), fromGame, jump: !p.sending };
     setEditing(null);
     p.onEdit(ed.id, ed.draft);
   };
@@ -330,7 +331,7 @@ export function VNHistory(p: VNHistoryProps) {
   };
 
   // 存下去的回复回来了(entries 换了新的):从第一处改过的那句开始播;句子没变(只动了写法)就留在列表里写一行「改过」
-  // (你说的话没有句子,不跳,只写「改过」)
+  // (你说的话没有句子,不跳,只写「改过」;生成中改的也不跳,游戏停在原处等新回复)
   const latest = useRef({ data, onJump, onEditDone: p.onEditDone });
   latest.current = { data, onJump, onEditDone: p.onEditDone };
   useEffect(() => {
@@ -342,7 +343,7 @@ export function VNHistory(p: VNHistoryProps) {
     const nu = latest.current.data.of(e);
     const first = firstChanged(pd.old, nu);
     setNotes((s) => ({ ...s, [pd.id]: editNote(revoiceCount(pd.old, nu)) }));
-    if (first >= 0) latest.current.onJump(pd.id, first);
+    if (first >= 0 && pd.jump) latest.current.onJump(pd.id, first);
     if (pd.fromGame) latest.current.onEditDone?.();
   }, [entries]);
   // 小窗口里按 Esc:开着大图先关大图,在改原文就先退出编辑(PopWindow 在捕获阶段接 Esc,先问这里)
@@ -375,7 +376,6 @@ export function VNHistory(p: VNHistoryProps) {
     raw: p.raw,
     editingId: editId,
     data,
-    sending: p.sending,
     expand: (e) => substituteMacros(currentText(e), p.macros, { seed: `${e.id}:${e.swipeIndex}` }),
     plain: (shown) => stripTags(shown, p.tagKinds),
   };
@@ -550,7 +550,8 @@ export function VNHistory(p: VNHistoryProps) {
         const versions = !user && entry.id === lastId && entry.swipes.length > 1 && p.onSwipe;
         // 有 ‹ › 的那条(和调试台一样)删的是正在看的这一版
         const scope = versions ? 'swipe' : 'message';
-        const busy = p.sending || entry.streaming;
+        // 正在写的这条:改 / 删都不行(流式还在往这一版里写)。在生成别的回复时只锁分支:分支会换到新对话,正在写的回复就丢了
+        const writing = Boolean(entry.streaming);
         // 正在改这条时也不给换版本(和调试台一样):打字框里是这一版的字,换过去一保存就盖掉那一版;
         // 往右到头是重来,新回复会被打字框挡住,保存也会把它盖掉
         const verLocked = p.sending || editing?.id === entry.id;
@@ -585,7 +586,7 @@ export function VNHistory(p: VNHistoryProps) {
               <button
                 type="button"
                 className="vh-hact"
-                disabled={busy || editing?.id === entry.id}
+                disabled={writing || editing?.id === entry.id}
                 aria-label="改"
                 title={user ? '改你说的话' : '改这条回复'}
                 onClick={() => startEdit(entry.id, null)}
@@ -596,7 +597,7 @@ export function VNHistory(p: VNHistoryProps) {
                 <button
                   type="button"
                   className="vh-hact"
-                  disabled={busy}
+                  disabled={p.sending || writing}
                   aria-label="从这里分支"
                   title="从这里分支"
                   onClick={() => p.onBranchHere?.(entry.id)}
@@ -608,7 +609,7 @@ export function VNHistory(p: VNHistoryProps) {
                 <button
                   type="button"
                   className={`vh-hact del${armedHere ? ' armed' : ''}`}
-                  disabled={busy}
+                  disabled={writing}
                   aria-label={armedHere ? '再点一次删' : '删'}
                   title={scope === 'swipe' ? `删掉第 ${entry.swipeIndex + 1} 版` : '删掉这条'}
                   onClick={() => del(entry.id, scope)}

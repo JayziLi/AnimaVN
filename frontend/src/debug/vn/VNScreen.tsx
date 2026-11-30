@@ -1857,8 +1857,8 @@ export function VNScreen({
     if (ctxMenu) setInspect({ key: ctxMenu.key, bottom: ctxMenu.bottom });
     setCtxMenu(null);
   };
-  // 「改原文」:你自己说的那句没有;还在写 / 在等回复时也没有(写完才能改)
-  const canEditLine = Boolean(beat && current && !current.player && !beat.entry.streaming && !sending);
+  // 「改原文」:你自己说的那句没有;这条还在写时也没有(写完才能改)。在生成别的回复时照样能改(11-20)
+  const canEditLine = Boolean(beat && current && !current.player && !beat.entry.streaming);
   const editLine = () => {
     setCtxMenu(null);
     if (!beat || !canEditLine) return;

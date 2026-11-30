@@ -132,10 +132,19 @@ describe('VNHistory', () => {
     expect(html).not.toContain('看这条回复的原文');
   });
 
-  it('生成中不给改', () => {
-    const html = renderToStaticMarkup(<VNHistory {...props({ raw: true, sending: true })} />);
-    expect(html).not.toContain('vh-raw can');
-    expect(html.match(/disabled="" aria-label="改"/g)).toHaveLength(2);
+  it('生成中:只锁正在写的那条(改 / 删),别的照样能改能删;分支都先不给', () => {
+    const writing: ChatEntry = { ...entry('p', 'assistant', '写到一半'), streaming: true };
+    const four = [...props().entries, entry('u2', 'user', '然后呢'), writing];
+    const html = renderToStaticMarkup(
+      <VNHistory {...props({ entries: four, raw: true, sending: true, onDelete: () => {}, onBranchHere: () => {} })} />,
+    );
+    expect(html.match(/vh-raw can/g)).toHaveLength(1);
+    expect(html.match(/aria-label="改"/g)).toHaveLength(4);
+    expect(html.match(/disabled="" aria-label="改"/g)).toHaveLength(1);
+    expect(html.match(/aria-label="删"/g)).toHaveLength(4);
+    expect(html.match(/disabled="" aria-label="删"/g)).toHaveLength(1);
+    expect(html.match(/disabled="" aria-label="从这里分支"/g)).toHaveLength(4);
+    expect(html).toContain('还在生成,写完才能改');
   });
 
   it('每条消息开头:改(你说的、她的都有)· 从这里分支 · 删;没给 onBranchHere / onDelete 就只有改', () => {
@@ -169,13 +178,15 @@ describe('VNHistory', () => {
     expect(html).not.toContain('第0句');
   });
 
-  it('游戏里「改原文」进来:那条回复一打开就是打字框;你说的、在等回复时不进编辑', () => {
+  it('游戏里「改原文」进来:那条回复一打开就是打字框(在生成别的回复也行);你说的、它自己还在写时不进编辑', () => {
     const html = renderToStaticMarkup(<VNHistory {...props({ editFirst: 'a' })} />);
     expect(html).toContain('<textarea');
     expect(html).toContain('&lt;sprite:开心&gt;「早」她笑了。');
     expect(html).toContain('vh-ln reply cur editing');
     expect(renderToStaticMarkup(<VNHistory {...props({ editFirst: 'u' })} />)).not.toContain('<textarea');
-    expect(renderToStaticMarkup(<VNHistory {...props({ editFirst: 'a', sending: true })} />)).not.toContain('<textarea');
+    expect(renderToStaticMarkup(<VNHistory {...props({ editFirst: 'a', sending: true })} />)).toContain('<textarea');
+    const writing = [entry('u', 'user', '你好'), { ...entry('a', 'assistant', '写到一半'), streaming: true }];
+    expect(renderToStaticMarkup(<VNHistory {...props({ entries: writing, editFirst: 'a', sending: true })} />)).not.toContain('<textarea');
     expect(renderToStaticMarkup(<VNHistory {...props({ editFirst: 'gone' })} />)).not.toContain('<textarea');
   });
 

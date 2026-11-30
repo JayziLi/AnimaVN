@@ -52,7 +52,6 @@ const opts = (data: HistoryData, over: Partial<RowOptions> = {}): RowOptions => 
   raw: false,
   editingId: null,
   data,
-  sending: false,
   expand: (e) => e.swipes[e.swipeIndex],
   plain: (s) => s,
   ...over,
@@ -89,12 +88,11 @@ describe('entryRows', () => {
     expect(ja({ jaHidden: () => true })).toBeNull();
   });
 
-  it('显示原文:回复合成一整块,只有它在生成时不给改;用户消息照常一行', () => {
+  it('显示原文:回复合成一整块,只有它自己还在写时不给改(在生成别的回复照样能改);用户消息照常一行', () => {
     const e = entry('a', 'assistant', '<sprite:开心>「早」');
     const data = dataOf({ a: ll([say('「早」')]) });
     const rows = entryRows(e, opts(data, { raw: true }));
     expect(rows).toEqual([{ kind: 'reply', key: 'a', entryId: 'a', raw: '<sprite:开心>「早」', editable: true, current: false }]);
-    expect(entryRows(e, opts(data, { raw: true, sending: true }))[0]).toMatchObject({ editable: false });
     expect(entryRows({ ...e, streaming: true }, opts(data, { raw: true }))[0]).toMatchObject({ editable: false });
     expect(entryRows(entry('u', 'user', '{{user}}说'), opts(data, { raw: true, expand: () => '展开了' }))[0]).toMatchObject({
       text: '{{user}}说',
