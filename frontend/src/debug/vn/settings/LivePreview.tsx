@@ -93,9 +93,12 @@ export function LivePreview({
 
   const [i, setI] = useState(0);
   const [run, setRun] = useState(0);
-  const line = data.lines[i % data.lines.length];
+  const at = i % data.lines.length;
+  const line = data.lines[at];
   const [n, setN] = useState(0);
   // 打字:按设置的文字速度一个字一个字出;0 = 整句直接出。打完停一会儿接下一句(自动播放的间隔 / 倍速)
+  // 按第几句 + 这句的字比,不按对象比:游戏画面每次重画都现造一份 lines(生成回复时每 100ms 一次),
+  // 按对象比的话每次都从头打、「翻下一句」的计时也跟着清零,预览一直停在第一句开头
   useEffect(() => {
     const len = [...line.text].length;
     if (settings.textSpeed <= 0) {
@@ -115,7 +118,7 @@ export function LivePreview({
       window.clearInterval(tick);
       window.clearTimeout(next);
     };
-  }, [line, run, settings.textSpeed, settings.autoDelay, settings.autoSpeed]);
+  }, [at, line.text, run, settings.textSpeed, settings.autoDelay, settings.autoSpeed]);
 
   const chars = [...line.text];
   const shown = chars.slice(0, n).join('');

@@ -83,6 +83,19 @@ describe('VNHistory', () => {
     expect(renderToStaticMarkup(<VNHistory {...props({ entries: [entry('u', 'user', '你好'), three] })} />)).not.toContain('换版本');
   });
 
+  it('正在改最后一条回复时 ‹ › 点不动(和调试台一样):不然打字框里还是这版的字,换完一保存就盖掉另一版', () => {
+    const three: ChatEntry = { ...entry('a', 'assistant', '「早」'), swipes: ['1', '「早」', '3'], swipeIndex: 1 };
+    const both = [entry('u', 'user', '你好'), three];
+    const editing = renderToStaticMarkup(<VNHistory {...props({ entries: both, onSwipe: () => {}, editFirst: 'a' })} />);
+    expect(editing).toContain('<textarea');
+    expect(editing).toContain('disabled="" aria-label="上一版"');
+    expect(editing).toContain('disabled="" aria-label="下一版"');
+    const idle = renderToStaticMarkup(<VNHistory {...props({ entries: both, onSwipe: () => {} })} />);
+    expect(idle).toContain('aria-label="上一版"');
+    expect(idle).not.toContain('disabled="" aria-label="上一版"');
+    expect(idle).not.toContain('disabled="" aria-label="下一版"');
+  });
+
   it('换背景插横幅、CG 那几句画竖线,小图在线头那句左边一栏', () => {
     const scene: HistoryData['scene'] = (_id, line) => ({
       bg: { id: 'b1', label: '深夜卧室', src: '/bg.webp', focus: 50 },

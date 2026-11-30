@@ -301,6 +301,16 @@ export function editNote(revoice: number): string {
   return revoice > 0 ? `改过 · ${revoice} 句语音重念` : '改过';
 }
 
+/**
+ * 打字框开着的时候这条变了,就不能存:打字框里是开始改时那一版的字,存下去会写进现在这一版(换过版本 / 重来多了一版),
+ * 把那一版整段盖掉;还在生成的也不能存。swipe = 开始改时看的是第几版。能存返回 '',不能存返回打字框下面那行小字
+ */
+export function staleEdit(swipe: number, e: Pick<ChatEntry, 'swipeIndex' | 'streaming'>): string {
+  if (e.streaming) return '还在生成,写完才能改';
+  if (e.swipeIndex !== swipe) return '换过版本了,先取消再改';
+  return '';
+}
+
 /** 原文里的一段:标签(<sprite:开心> 一类)和宏({{user}})标成浅色小字 */
 export interface RawSeg {
   text: string;

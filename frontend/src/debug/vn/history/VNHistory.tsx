@@ -29,6 +29,7 @@ import {
   historyBlocks,
   rawSegments,
   revoiceCount,
+  staleEdit,
   type BlockItem,
   type HistoryData,
   type HistoryRow,
@@ -123,6 +124,8 @@ interface Editing {
   draft: string;
   caret: number | null;
   err: string;
+  /** 开始改时看的是第几版:保存前对一下,换过版本就不存(不然这段字会盖到另一版上) */
+  swipe: number;
 }
 
 /** 「改原文」进来的那条:还在、是她的回复、写完了、没在等回复才能改;改不了就 null(照常停在「现在」那句) */
@@ -130,7 +133,7 @@ function firstEdit(entries: readonly ChatEntry[], id: string | null | undefined,
   const at = id ? entries.findIndex((e) => e.id === id) : -1;
   const e = at >= 0 ? entries[at] : null;
   if (!e || e.role === 'user' || e.streaming || sending) return null;
-  return { at, ed: { id: e.id, draft: currentText(e), caret: null, err: '' } };
+  return { at, ed: { id: e.id, draft: currentText(e), caret: null, err: '', swipe: e.swipeIndex } };
 }
 
 /** 一打开要排多少条:改原文那条、「现在」那条(再往上几条)都要排进来 */
@@ -303,7 +306,7 @@ export function VNHistory(p: VNHistoryProps) {
   const startEdit = (id: string, caret: number | null) => {
     const e = entryOf(id);
     if (!e || e.streaming || p.sending) return;
-    setEditing({ id, draft: currentText(e), caret, err: '' });
+    setEditing({ id, draft: currentText(e), caret, err: '', swipe: e.swipeIndex });
   };
   const cancelEdit = () => setEditing(null);
   const saveEdit = () => {
@@ -318,6 +321,9 @@ export function VNHistory(p: VNHistoryProps) {
       if (fromGame) p.onEditDone?.();
       return;
     }
+    // 改着的时候这条换了版本 / 又在生成(‹ › 已经锁了,防别的入口):打字框里还是开始改时那版的字,别写进现在这一版
+    const stale = staleEdit(ed.swipe, e);
+    if (stale) return setEditing({ ...ed, err: stale });
     if (!ed.draft.trim()) return setEditing({ ...ed, err: '回复不能是空的' });
     pending.current = { id: ed.id, text: ed.draft, old: data.of(e), fromGame };
     setEditing(null);
@@ -568,6 +574,9 @@ export function VNHistory(p: VNHistoryProps) {
       }
       case 'head': {
         const versions = !user && entry.id === lastId && entry.swipes.length > 1 && p.onSwipe;
+        // 正在改这条时也不给换版本(和调试台一样):打字框里是这一版的字,换过去一保存就盖掉那一版;
+        // 往右到头是重来,新回复会被打字框挡住,保存也会把它盖掉
+        const verLocked = p.sending || editing?.id === entry.id;
         return (
           <div key={it.key} className={`vh-head${railCls(it.rail)}`}>
             <span className="vh-rail" aria-hidden="true" />
@@ -576,7 +585,7 @@ export function VNHistory(p: VNHistoryProps) {
               <span className={`vh-nm${user ? ' me' : ''}`}>{user ? p.userName : p.charName}</span>
               {versions && (
                 <span className="vh-ver" role="group" aria-label="换版本">
-                  <button type="button" disabled={p.sending} onClick={() => p.onSwipe?.('left')} aria-label="上一版" title="上一版">
+                  <button type="button" disabled={verLocked} onClick={() => p.onSwipe?.('left')} aria-label="上一版" title="上一版">
                     <GameIcon name="left" size={15} />
                   </button>
                   <span className="n">
@@ -584,7 +593,7 @@ export function VNHistory(p: VNHistoryProps) {
                   </span>
                   <button
                     type="button"
-                    disabled={p.sending}
+                    disabled={verLocked}
                     onClick={() => p.onSwipe?.('right')}
                     aria-label="下一版"
                     title="下一版(最后一版再往右 = 重来)"

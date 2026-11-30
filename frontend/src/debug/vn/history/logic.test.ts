@@ -10,6 +10,7 @@ import {
   rawSegments,
   revoiceCount,
   showsRaw,
+  staleEdit,
   type BlockItem,
   type HistoryData,
   type HistoryScene,
@@ -272,5 +273,24 @@ describe('historyBlocks', () => {
     const [b] = historyBlocks([entries[2]], 2, 2, opts(now));
     expect(b.later).toBe(false);
     expect(b.items.flatMap((it) => (it.t === 'row' ? [it.later] : []))).toEqual([false, true]);
+  });
+});
+
+describe('staleEdit', () => {
+  // 打开打字框时看的是第 2 版
+  const three = entry('a', 'assistant', '', { swipes: ['一', '二', '三'], swipeIndex: 1 });
+
+  it('还是开始改的那一版:能存', () => {
+    expect(staleEdit(1, three)).toBe('');
+  });
+
+  it('改着的时候换了版本(‹ › 换到别的版、重来多了一版):不存,不然打字框里那版的字会盖到另一版上', () => {
+    expect(staleEdit(1, { ...three, swipeIndex: 0 })).not.toBe('');
+    const regen = entry('a', 'assistant', '', { swipes: ['一', '二', '三', '新的'], swipeIndex: 3 });
+    expect(staleEdit(1, regen)).not.toBe('');
+  });
+
+  it('这条还在生成:不存', () => {
+    expect(staleEdit(1, { ...three, streaming: true })).toBe('还在生成,写完才能改');
   });
 });
