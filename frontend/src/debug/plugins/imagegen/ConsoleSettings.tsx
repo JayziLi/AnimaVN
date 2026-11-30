@@ -8,13 +8,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { debugApi } from '../../lib/api';
 import { imagegenApi } from './api';
-import { DEFAULT_CARD_PREFS, IMAGEGEN_SETTING_KEY, normalizeCardPrefs, type CardImagePrefs } from './config';
+import { DEFAULT_CARD_PREFS, IMAGEGEN_SETTING_KEY, normalizeCardPrefs, withLook, type CardImagePrefs } from './config';
 import { drawBlockOf, kindsOf } from './connModel';
 import { ImageGenSettings } from './ImageGenSettings';
 import { buildTrial } from './request';
 import { libraryOf, type StyleLibrary } from './setup';
 import { useCardSetup } from './useCardSetup';
-import type { ImageGenStore } from './useImageGen';
+import { saveLookTo, type ImageGenStore } from './useImageGen';
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -52,14 +52,21 @@ export function ConsoleSettings({
     };
   }, [otherId, mineReady, notify]);
   const timer = useRef<number | undefined>(undefined);
+  // 读卡写一版要等几秒:回来时按最新读到的那份比、拿它合(等的时候可能改过别的栏,也可能换去看别的卡了)
+  const latestLoaded = useRef(loaded);
+  latestLoaded.current = loaded;
 
   if (!other) return <ImageGenSettings store={store} place={place} />;
 
   const prefs = loaded?.cardId === other.id ? loaded.prefs : DEFAULT_CARD_PREFS;
   const changePrefs = (next: CardImagePrefs) => {
     // 还没读到这张卡存的那份就别写:不然拿默认值盖掉
-    if (loaded?.cardId !== other.id) return;
-    setLoaded({ cardId: other.id, prefs: next });
+    if (latestLoaded.current?.cardId !== other.id) return;
+    // 同一次渲染里连着改两次,第二次也按第一次改完的比
+    latestLoaded.current = { cardId: other.id, prefs: next };
+    // 抽屉刚换去看别的卡、那张卡的那份已经读回来但还没重画时(ref 还是这张卡的),别拿这张卡的盖掉它:
+    // 盖了那张卡就一直显示默认值、改不动。写这张卡的库照旧
+    setLoaded((cur) => (cur && cur.cardId !== other.id ? cur : { cardId: other.id, prefs: next }));
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
       debugApi
@@ -98,6 +105,25 @@ export function ConsoleSettings({
     album: null,
     albumError: `相册跟着调试台当前那张卡${store.cardName ? `(${store.cardName})` : ''};要看${other.name}画过的,先在右栏选它`,
     reloadAlbum: async () => {},
+    // 「让指导模型读卡写一版」读这张卡、写回这张卡(store 里那个读写的是调试台当前那张卡)
+    askLook: async () => {
+      const id = other.id;
+      const w = mine.config.writer;
+      const connId = w.connectionId && store.connections.some((c) => c.id === w.connectionId) ? w.connectionId : null;
+      try {
+        const r = await imagegenApi.look({ card_id: id, connection_id: connId, thinking: w.thinking });
+        const now = latestLoaded.current;
+        if (now?.cardId === id) changePrefs(withLook(now.prefs, r));
+        // 等的时候抽屉换去看别的卡了:界面上那份不是这张卡的,按这张卡的 id 直接写库
+        else if (!(await saveLookTo(id, r, notify))) return;
+        notify(
+          'ok',
+          `指导模型写好了${other.name}的外貌(${(r.ms / 1000).toFixed(1)} 秒)${r.name_tag ? `,认出是 ${r.name_tag}` : ''},看看要不要改`,
+        );
+      } catch (e) {
+        notify('error', `指导模型没写出来: ${errText(e)}`);
+      }
+    },
   };
   return <ImageGenSettings store={view} place={place} />;
 }

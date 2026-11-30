@@ -108,7 +108,9 @@ export function StudioAlbum({ store, cardName, kept, openSettings }: StudioAlbum
   };
 
   const copy = (text: string) => {
-    navigator.clipboard.writeText(text).then(
+    // 局域网用 http 打开时浏览器没有剪贴板(navigator.clipboard 是 undefined,直接调会抛错,失败提示出不来)
+    const writing = navigator.clipboard?.writeText(text) ?? Promise.reject(new Error('no clipboard'));
+    writing.then(
       () => setCopied(true),
       () => store.notify('error', '复制失败:浏览器不让读写剪贴板,手动选中复制吧'),
     );
@@ -294,7 +296,9 @@ export function StudioAlbum({ store, cardName, kept, openSettings }: StudioAlbum
                 {shown.kept ? '已收藏' : keeping === shown.key ? '收藏中…' : '收藏进 CG 包'}
               </Btn>
               <span className="st-flex" />
+              {/* key 跟着这张图:点了一下删除再换选别的图,按钮回到原样(Safari 点按钮不给焦点,不会 blur) */}
               <DeleteBtn
+                key={shown.key}
                 small
                 label="删除"
                 armedLabel={shown.kept ? '再点一下删除记录' : '再点一下删除'}

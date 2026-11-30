@@ -128,6 +128,8 @@ export class WordRecordStore {
         const k = keyOf(listRef, w);
         if (this.inflight.has(k)) return false;
         const hit = this.answers.get(k);
+        // 模型上次认的那一项现在不在名单里(停用了、删了):和记录一样当没认过,重新问(不然这个词一直「还在认」)
+        if (hit && !('error' in hit) && !keys.has(hit.key)) return true;
         return !hit || ('error' in hit && t - hit.at > RETRY_MS);
       })
       .slice(0, BATCH);
@@ -138,15 +140,20 @@ export class WordRecordStore {
       .resolve(listRef, todo)
       .then((results) => {
         const got = new Set<string>();
+        const at = this.now();
         for (const r of results) {
           got.add(r.word);
           // 问的时候又读了一次(改过):记进新读到的那份
           if (r.how === 'record') state.records?.set(r.word, { key: r.key, source: sourceOf(r.source) });
           else if (r.how === 'model') this.answers.set(keyOf(listRef, r.word), { key: r.key, score: r.score ?? 0 });
           // name:前端已经按名字认过,不会问到;万一问到(名单刚改过)不用记
+          // 认到的那一项这边的名单里没有(别的页面刚启用、这一页还没刷新):当出错,过一会儿再问。
+          // 不然上面「认到的不在名单里就重问」会一直重问
+          if ((r.how === 'record' || r.how === 'model') && !keys.has(r.key)) {
+            this.answers.set(keyOf(listRef, r.word), { error: '认到的那一项不在这边的表情名单里', at });
+          }
         }
         // 后端没回的词当出错,过一会儿再问,免得一直重问
-        const at = this.now();
         for (const w of todo) if (!got.has(w)) this.answers.set(keyOf(listRef, w), { error: '后端没认这个词', at });
       })
       .catch((err: unknown) => {

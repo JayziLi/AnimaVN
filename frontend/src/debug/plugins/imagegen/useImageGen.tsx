@@ -36,6 +36,7 @@ import {
   type ImageConnPatch,
   type ImageGenDefaults,
   type KeepResult,
+  type LookResult,
   type NaiAccount,
   type Picture,
   type Drawn,
@@ -109,6 +110,22 @@ export const IMAGEGEN_PANEL = {
 export function imagegenInUse(card: DrawerCardFacts): boolean {
   const p = normalizeCardPrefs(card.prefs[IMAGEGEN_SETTING_KEY]);
   return Boolean(p.look.trim() || p.nameTag.trim());
+}
+
+/**
+ * 读卡写长相要等几秒,回来时点的那张卡已经不在界面上了(调试台换了卡、抽屉换去看别的卡):
+ * 界面上那份是别的卡的(或还没读到的默认值),不能拿来合。按这张卡的 id 现读库里那份,只换长相那几项再写回。
+ * 写成了返回 true;没写成已经提示过
+ */
+export async function saveLookTo(cardId: string, r: LookResult, notify: IllustrationsInput['notify']): Promise<boolean> {
+  try {
+    const all = await debugApi.cardPrefs(cardId);
+    await debugApi.putCardPref(cardId, IMAGEGEN_SETTING_KEY, { ...withLook(normalizeCardPrefs(all[IMAGEGEN_SETTING_KEY]), r) });
+    return true;
+  } catch (e) {
+    notify('error', `这张卡的生图设置保存失败: ${errText(e)}`);
+    return false;
+  }
 }
 
 /** 手动画时给指导模型看光标前后几句 */
@@ -315,7 +332,9 @@ export function useImageGen(input: IllustrationsInput): IllustrationsState {
     (next: CardImagePrefs) => {
       // 还没读到这张卡存的那份就别写:不然拿默认值盖掉
       if (!cardId || !prefsLoaded) return;
-      setCardPrefs({ cardId, prefs: next });
+      // 等了几秒才回来的改动(上传参考图之类)用的是旧画面的:那时已经换了卡、换过去那张也读到了,
+      // 就别把内存里那份换回这张卡(换过去那张会一直「还没读到」:改不动、画图用默认值)。写这张卡的库照旧
+      setCardPrefs((cur) => (cur && cur.cardId !== cardId ? cur : { cardId, prefs: next }));
       window.clearTimeout(prefsTimer.current);
       prefsTimer.current = window.setTimeout(() => {
         debugApi
@@ -536,15 +555,23 @@ export function useImageGen(input: IllustrationsInput): IllustrationsState {
         imagegenApi.look({ card_id: cardId, connection_id: writerConnection(), thinking: c.writer.thinking }),
       );
       const next = withLook(p, r);
-      changePrefs(next);
-      latest.current = { ...latest.current, prefs: next };
-      notify('ok', '这张卡还没写长相:指导模型读卡写了一版(生图设置的「角色」页,可以改)');
+      const now = latest.current;
+      const here = now.cardId === cardId && now.prefsLoaded;
+      if (here) {
+        changePrefs(next);
+        latest.current = { ...now, prefs: next };
+      } else if (!(await saveLookTo(cardId, r, notify))) {
+        // 等的时候换了卡:按这张卡的 id 直接写库(changePrefs 合的是界面上那份)。没写成已经提示过,别再报写好了
+        return next;
+      }
+      // 换了卡时界面上是换过去那张:说清楚写的是哪张
+      notify('ok', `${here ? '这张卡' : cardName || '原来那张卡'}还没写长相:指导模型读卡写了一版(生图设置的「角色」页,可以改)`);
       return next;
     } catch (e) {
       notify('error', `这张卡还没写长相,指导模型也没写出来(照画): ${errText(e)}`);
       return p;
     }
-  }, [cardId, changePrefs, notify, track, writerConnection]);
+  }, [cardId, cardName, changePrefs, notify, track, writerConnection]);
 
   const cast = useCallback(() => {
     const { config: c, prefs: p } = latest.current;
@@ -736,15 +763,20 @@ export function useImageGen(input: IllustrationsInput): IllustrationsState {
       const r = await track('记住她的样子', () =>
         imagegenApi.look({ card_id: cardId, connection_id: writerConnection(), thinking: latest.current.config.writer.thinking }),
       );
-      changePrefs(withLook(latest.current.prefs, r));
+      // 按回来时的比:等的几秒里换了卡(或换回来还没读完),界面上那份不是这张卡的,别拿它合进这张卡
+      const now = latest.current;
+      const here = now.cardId === cardId && now.prefsLoaded;
+      if (here) changePrefs(withLook(now.prefs, r));
+      else if (!(await saveLookTo(cardId, r, notify))) return;
+      // 换了卡时界面上是换过去那张:带上卡名,别让人以为写的是它
       notify(
         'ok',
-        `指导模型写好了外貌(${(r.ms / 1000).toFixed(1)} 秒)${r.name_tag ? `,认出是 ${r.name_tag}` : ''},看看要不要改`,
+        `指导模型写好了${here ? '' : `${cardName || '原来那张卡'}的`}外貌(${(r.ms / 1000).toFixed(1)} 秒)${r.name_tag ? `,认出是 ${r.name_tag}` : ''},看看要不要改`,
       );
     } catch (e) {
       notify('error', `指导模型没写出来: ${errText(e)}`);
     }
-  }, [cardId, changePrefs, notify, track, writerConnection]);
+  }, [cardId, cardName, changePrefs, notify, track, writerConnection]);
 
   // ---- 状态笔记:每条回复写完记一次(10-22 用户:总结每个人的长相、衣服、特殊的地方和发生了什么,下一张图照它画) ----
   const takeNote = useCallback(

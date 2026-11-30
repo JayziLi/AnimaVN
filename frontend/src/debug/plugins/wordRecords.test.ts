@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ResolveResult, WordRecordOut } from '../lib/api';
+import { matchTag, type EmotionCandidate } from './emotionMatch';
 import { recordEntryOf, RETRY_MS, WordRecordStore, type RecordsApi } from './wordRecords';
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -158,6 +159,71 @@ describe('WordRecordStore', () => {
     await flush();
     expect(calls.records).toEqual(['pack:p1', 'pack:p1']);
     expect(store.records('pack:p1')?.get('嘟嘴')).toEqual({ key: 's1', source: 'player' });
+  });
+
+  it('模型认到的那一张停用了(或删了):再问一次,认成还在的那张;认到以后不再问', async () => {
+    const { api, calls } = fakeApi({});
+    const store = new WordRecordStore(api);
+    store.sync('pack:p1', ['窃喜'], KEYS);
+    await flush();
+    store.sync('pack:p1', ['窃喜'], KEYS);
+    await flush();
+    expect(store.answer('pack:p1', '窃喜')).toEqual({ key: 's2', score: 0.5 });
+    // 停用 s2:名单里只剩 s1,后端也只在启用的里面认
+    const onlyS1 = new Set(['s1']);
+    api.resolve = async (list, words) => {
+      calls.resolve.push([list, [...words]]);
+      return words.map((w): ResolveResult => ({ word: w, key: 's1', label: '微笑', how: 'model', source: 'model', score: 0.4 }));
+    };
+    store.sync('pack:p1', ['窃喜'], onlyS1);
+    await flush();
+    expect(calls.resolve).toHaveLength(2);
+    expect(store.answer('pack:p1', '窃喜')).toEqual({ key: 's1', score: 0.4 });
+    store.sync('pack:p1', ['窃喜'], onlyS1);
+    await flush();
+    expect(calls.resolve).toHaveLength(2);
+  });
+
+  it('停用以后表情不再一直卡在「还在认」:认成还在的那张', async () => {
+    const { api } = fakeApi({});
+    const store = new WordRecordStore(api);
+    const before: EmotionCandidate[] = [
+      { key: 's1', label: '微笑', aliases: [] },
+      { key: 's2', label: '坏笑', aliases: [] },
+    ];
+    const after = before.slice(0, 1);
+    const resolver = (cands: EmotionCandidate[]) => (label: string) =>
+      matchTag(label, cands, (tag) => store.answer('pack:p1', tag), store.records('pack:p1'));
+    store.sync('pack:p1', ['窃喜'], KEYS);
+    await flush();
+    store.sync('pack:p1', ['窃喜'], KEYS);
+    await flush();
+    expect(resolver(before)('窃喜')).toEqual({ state: 'model', label: '坏笑', score: 0.5 });
+    api.resolve = async (_list, words) =>
+      words.map((w): ResolveResult => ({ word: w, key: 's1', label: '微笑', how: 'model', source: 'model', score: 0.4 }));
+    store.sync('pack:p1', ['窃喜'], new Set(['s1']));
+    await flush();
+    expect(resolver(after)('窃喜')).toEqual({ state: 'model', label: '微笑', score: 0.4 });
+  });
+
+  it('重问回来的那一项这边名单里还是没有:先不再问,过一分钟再问', async () => {
+    let now = 1000;
+    const { api, calls } = fakeApi({});
+    const store = new WordRecordStore(api, () => now);
+    // s2 不在这边的名单里(比如别的页面刚启用、这一页还没刷新)
+    const onlyS1 = new Set(['s1']);
+    store.sync('pack:p1', ['窃喜'], onlyS1);
+    await flush();
+    for (let i = 0; i < 4; i++) {
+      store.sync('pack:p1', ['窃喜'], onlyS1);
+      await flush();
+    }
+    expect(calls.resolve).toHaveLength(1);
+    expect(store.answer('pack:p1', '窃喜')).toMatchObject({ at: 1000 });
+    expect(store.answer('pack:p1', '窃喜')).toHaveProperty('error');
+    now += RETRY_MS + 1;
+    store.sync('pack:p1', ['窃喜'], onlyS1);
+    expect(calls.resolve).toHaveLength(2);
   });
 
   it('读到、问到、改、删都通知订阅的;每份名单各记各的版本;退订以后不再通知', async () => {
