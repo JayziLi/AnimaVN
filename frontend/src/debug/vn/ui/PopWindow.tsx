@@ -33,8 +33,8 @@ export function PopWindow({
 }: {
   title: string;
   en?: string;
-  /** 标题右边一行小字(模型窗口:「Openrouter · deepseek-v4-pro」) */
-  where?: string;
+  /** 标题右边一行小字(模型窗口:「Openrouter · deepseek-v4-pro」);历史窗口里是场景 + 换分支的按钮 */
+  where?: ReactNode;
   /** 关闭键左边放的东西(历史:「显示原文」) */
   right?: ReactNode;
   width: number;
@@ -143,7 +143,7 @@ export function PopWindow({
             <span className="zh">{title}</span>
             {en && <span className="en">{en}</span>}
           </h2>
-          {where && <span className="vn-pw-where">{where}</span>}
+          {where && <span className={`vn-pw-where${typeof where === 'string' ? '' : ' is-node'}`}>{where}</span>}
           <div className="vn-pw-headr">
             {right}
             <button type="button" className="av-btn vn-pw-x" onClick={onClose} title="关闭(Esc)">

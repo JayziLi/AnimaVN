@@ -5,7 +5,9 @@
  * - 一条消息一块,像调试台 / 酒馆:头像(卡面头像 / 玩家头像)和名字只在开头一次,下面是这条的所有句子
  * - 她的回复里:她的台词不再写名字;别人的台词写名字;AI 替你写的那句写你的名字 + 「AI 写的」;旁白字浅一点
  * - 最后一条回复有几版时,名字后面 ‹ 2/3 › 换版本(游戏跟着从那一版第一句开始播)
- * - 每句右边:原文 · 重听 / 重新生成(要念的句子)· 回到这里
+ * - 每条消息开头那行右边(10-31,和调试台一样;一直在):改 · 从这里分支 · 删(点一下变「再点一次删」)。
+ *   改 = 你说的话、她的回复都能改(她的回复改的是原文);删 = 只删这一条,最后一条回复有几版时只删正在看的这版
+ * - 每句右边:重听 / 重新生成(要念的句子)· 回到这里(10-31 起每句不再单独放「原文」,看原文用页头的「显示原文」)
  * - 「显示原文」= 模型回来的原文(一个字不删,标签和宏露成浅色小字):点一下就地改,保存后从第一处改过的那句开始播
  * - 打开时「现在」那句放在正中间(它后面还没播到的句子变淡);现在就是最后一句时贴底
  * - 换背景的地方插一条横幅;CG 从出现到收起左边一条竖线,开头一张小图,点开看大图
@@ -65,24 +67,11 @@ function Ic({ d, size = 17 }: { d: ReactNode; size?: number }) {
     </svg>
   );
 }
-// 线条图标照设计稿 kit/icons.js:回到这里(return)、原文(文 / A 对照)、改(笔)
+// 线条图标照设计稿 kit/icons.js:回到这里(return)
 const ICON_BACK = (
   <>
     <path d="M9 5.5 4.5 10 9 14.5" />
     <path d="M5 10h9.5a5 5 0 0 1 0 10H11" />
-  </>
-);
-const ICON_RAW = (
-  <>
-    <path d="M4 6h8M8 4v2" />
-    <path d="M5.5 6c.5 3 2.6 5.3 5.5 6.5M10.5 6c-.6 3.2-2.6 5.7-6 7" />
-    <path d="M12.5 20l3.5-8 3.5 8M13.8 17h4.4" />
-  </>
-);
-const ICON_EDIT = (
-  <>
-    <path d="M15.5 5.5l3 3L9 18H6v-3z" />
-    <path d="M13.5 7.5l3 3" />
   </>
 );
 
@@ -106,8 +95,12 @@ export interface VNHistoryProps {
   sending: boolean;
   /** 回到这一句:关掉菜单 / 小窗口,游戏翻回去 */
   onJump: (entryId: string, line: number) => void;
-  /** 改了某条回复的原文(存进这条回复当前分支) */
+  /** 改了某条消息(你说的话 / 她回复的原文;存进这条当前这一版) */
   onEdit: (entryId: string, text: string) => void;
+  /** 删掉一条(调试台同一个):'swipe' = 最后一条回复有几版时只删正在看的这版,'message' = 整条。不给就没有「删」 */
+  onDelete?: (entryId: string, scope: 'message' | 'swipe') => void;
+  /** 从这一条分出新分支(复制到这条为止)并换过去。不给就没有「分支」 */
+  onBranchHere?: (entryId: string) => void;
   /** 换最后一条回复的版本;不给就不显示 ‹ › */
   onSwipe?: (dir: 'left' | 'right') => void;
   /**
@@ -149,7 +142,7 @@ const railCls = (r: Rail) => (r.on ? ` rail${r.start ? ' rs' : ''}${r.end ? ' re
 export function VNHistory(p: VNHistoryProps) {
   const { entries, data, onJump } = p;
   const scrollRef = useRef<HTMLDivElement>(null);
-  // 手机上没有悬停(设计稿 phone.css 的 .pf-hist):点一句才出 原文 / 重听 / 回到这里,再点收起
+  // 手机上没有悬停(设计稿 phone.css 的 .pf-hist):点一句才出 重听 / 回到这里,再点收起
   const phone = usePhone();
   const [openRow, setOpenRow] = useState<string | null>(null);
   const tapRow = (key: string) => (e: MouseEvent) => {
@@ -162,11 +155,12 @@ export function VNHistory(p: VNHistoryProps) {
   // 一打开就在改的那条(游戏里「改原文」进来的):第一帧就是打字框,不闪一下列表
   const [opening] = useState(() => firstEdit(entries, p.editFirst, p.sending));
   const [count, setCount] = useState(() => openCount(entries, opening?.at ?? null, nowAt));
-  const [one, setOne] = useState<ReadonlySet<string>>(() => new Set());
   const [editing, setEditing] = useState<Editing | null>(opening?.ed ?? null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   /** 点开看大图的 CG */
   const [big, setBig] = useState<string | null>(null);
+  /** 点过一下「删」的那条:按钮变成「再点一次删」,点别处就撤 */
+  const [armed, setArmed] = useState<string | null>(null);
   const editingRef = useRef(editing);
   editingRef.current = editing;
   const bigRef = useRef(big);
@@ -190,7 +184,6 @@ export function VNHistory(p: VNHistoryProps) {
   useLayoutEffect(() => {
     const first = firstEdit(entries, editFirst.current, p.sending);
     setCount(openCount(entries, first?.at ?? null, nowAt));
-    setOne(new Set());
     // 同一条已经在改(第一帧给的)就别重新给,打了的字留着
     setEditing((cur) => (first ? (cur?.id === first.ed.id ? cur : first.ed) : null));
     atBottom.current = !first;
@@ -283,7 +276,6 @@ export function VNHistory(p: VNHistoryProps) {
     }
     const el = scrollRef.current;
     if (!el) return;
-    setOne(new Set());
     const a = anchor.current;
     if (atBottom.current || !a) {
       el.scrollTop = el.scrollHeight;
@@ -324,12 +316,21 @@ export function VNHistory(p: VNHistoryProps) {
     // 改着的时候这条换了版本 / 又在生成(‹ › 已经锁了,防别的入口):打字框里还是开始改时那版的字,别写进现在这一版
     const stale = staleEdit(ed.swipe, e);
     if (stale) return setEditing({ ...ed, err: stale });
-    if (!ed.draft.trim()) return setEditing({ ...ed, err: '回复不能是空的' });
+    if (!ed.draft.trim()) return setEditing({ ...ed, err: '不能是空的' });
     pending.current = { id: ed.id, text: ed.draft, old: data.of(e), fromGame };
     setEditing(null);
     p.onEdit(ed.id, ed.draft);
   };
+  // ---- 删:第一下只是亮起来,第二下才删 ----
+  const del = (id: string, scope: 'message' | 'swipe') => {
+    if (armed !== id) return setArmed(id);
+    setArmed(null);
+    if (editingRef.current?.id === id) setEditing(null);
+    p.onDelete?.(id, scope);
+  };
+
   // 存下去的回复回来了(entries 换了新的):从第一处改过的那句开始播;句子没变(只动了写法)就留在列表里写一行「改过」
+  // (你说的话没有句子,不跳,只写「改过」)
   const latest = useRef({ data, onJump, onEditDone: p.onEditDone });
   latest.current = { data, onJump, onEditDone: p.onEditDone };
   useEffect(() => {
@@ -372,20 +373,12 @@ export function VNHistory(p: VNHistoryProps) {
   // ---- 行 ----
   const rowOpts: RowOptions = {
     raw: p.raw,
-    one,
     editingId: editId,
     data,
     sending: p.sending,
     expand: (e) => substituteMacros(currentText(e), p.macros, { seed: `${e.id}:${e.swipeIndex}` }),
     plain: (shown) => stripTags(shown, p.tagKinds),
   };
-  const toggleOne = (id: string) =>
-    setOne((s) => {
-      const n = new Set(s);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
-      return n;
-    });
 
   /** 一条消息开头的头像:她 = 卡面头像,你 = 玩家头像(和调试台一样);没有图就是名字第一个字 */
   const avatar = (user: boolean): ReactNode => {
@@ -398,18 +391,6 @@ export function VNHistory(p: VNHistoryProps) {
     );
   };
 
-  const rawBtn = (id: string): ReactNode => (
-    <button
-      type="button"
-      className="vh-act raw"
-      aria-pressed={false}
-      aria-label="看这条回复的原文"
-      title="看这条回复的原文(模型回来的样子)"
-      onClick={() => toggleOne(id)}
-    >
-      <Ic d={ICON_RAW} />
-    </button>
-  );
   const backBtn = (id: string, line: number): ReactNode => (
     <button type="button" className="vh-act back" title="回到这一句(关上这里,游戏翻回这一句)" onClick={() => onJump(id, line)}>
       <Ic d={ICON_BACK} size={15} />
@@ -422,15 +403,29 @@ export function VNHistory(p: VNHistoryProps) {
     const base = `vh-ln${railCls(rail)}${later ? ' later' : ''}`;
     const railEl = <span className="vh-rail" aria-hidden="true" />;
     switch (row.kind) {
-      case 'user':
+      case 'user': {
+        const ed = editing?.id === row.entryId ? editing : null;
+        const note = notes[row.entryId];
         return (
-          <div key={row.key} className={`${base} user`}>
+          <div key={row.key} className={`${base} user${ed ? ' editing' : ''}`}>
             {railEl}
             <div className="vh-tx">
-              <p className="vh-zh">{row.text}</p>
+              {ed ? (
+                <EditBox
+                  ed={ed}
+                  label="改你说的话"
+                  onChange={(d) => setEditing({ ...ed, draft: d, err: '' })}
+                  onSave={saveEdit}
+                  onCancel={cancelEdit}
+                />
+              ) : (
+                <p className="vh-zh">{row.text}</p>
+              )}
+              {note && !ed && <p className="vh-note">{note}</p>}
             </div>
           </div>
         );
+      }
       case 'line': {
         // 她自己的台词:名字在开头写过了;别人的台词写名字;AI 替你写的写你的名字 + 「AI 写的」
         const who =
@@ -456,7 +451,6 @@ export function VNHistory(p: VNHistoryProps) {
               </p>
             </div>
             <div className="vh-acts">
-              {rawBtn(row.entryId)}
               {row.plan && <VoiceButtons req={row.plan} className="vh-vo" />}
               {backBtn(row.entryId, row.line)}
             </div>
@@ -489,7 +483,13 @@ export function VNHistory(p: VNHistoryProps) {
             {railEl}
             <div className="vh-tx">
               {ed ? (
-                <EditBox ed={ed} onChange={(d) => setEditing({ ...ed, draft: d, err: '' })} onSave={saveEdit} onCancel={cancelEdit} />
+                <EditBox
+                  ed={ed}
+                  label="改这条回复的原文"
+                  onChange={(d) => setEditing({ ...ed, draft: d, err: '' })}
+                  onSave={saveEdit}
+                  onCancel={cancelEdit}
+                />
               ) : (
                 <RawBlock
                   text={row.raw}
@@ -502,32 +502,6 @@ export function VNHistory(p: VNHistoryProps) {
               {e && e.streaming && <p className="vh-note">还在生成,写完才能改</p>}
             </div>
             <div className="vh-acts">
-              {!p.raw && (
-                <button
-                  type="button"
-                  className="vh-act raw on"
-                  aria-pressed={true}
-                  aria-label="收起原文"
-                  title="收起原文,看拆好的句子"
-                  onClick={() => {
-                    if (ed) setEditing(null);
-                    toggleOne(row.entryId);
-                  }}
-                >
-                  <Ic d={ICON_RAW} />
-                </button>
-              )}
-              {!ed && row.editable && (
-                <button
-                  type="button"
-                  className="vh-act ed"
-                  aria-label="改原文"
-                  title="改原文(只改这一条)"
-                  onClick={() => startEdit(row.entryId, null)}
-                >
-                  <Ic d={ICON_EDIT} />
-                </button>
-              )}
               {backBtn(row.entryId, 0)}
             </div>
           </div>
@@ -574,9 +548,13 @@ export function VNHistory(p: VNHistoryProps) {
       }
       case 'head': {
         const versions = !user && entry.id === lastId && entry.swipes.length > 1 && p.onSwipe;
+        // 有 ‹ › 的那条(和调试台一样)删的是正在看的这一版
+        const scope = versions ? 'swipe' : 'message';
+        const busy = p.sending || entry.streaming;
         // 正在改这条时也不给换版本(和调试台一样):打字框里是这一版的字,换过去一保存就盖掉那一版;
         // 往右到头是重来,新回复会被打字框挡住,保存也会把它盖掉
         const verLocked = p.sending || editing?.id === entry.id;
+        const armedHere = armed === entry.id;
         return (
           <div key={it.key} className={`vh-head${railCls(it.rail)}`}>
             <span className="vh-rail" aria-hidden="true" />
@@ -601,6 +579,44 @@ export function VNHistory(p: VNHistoryProps) {
                     <GameIcon name="right" size={15} />
                   </button>
                 </span>
+              )}
+            </div>
+            <div className={`vh-hacts${armedHere ? ' armed' : ''}`}>
+              <button
+                type="button"
+                className="vh-hact"
+                disabled={busy || editing?.id === entry.id}
+                aria-label="改"
+                title={user ? '改你说的话' : '改这条回复'}
+                onClick={() => startEdit(entry.id, null)}
+              >
+                <GameIcon name="edit" size={18} />
+              </button>
+              {p.onBranchHere && (
+                <button
+                  type="button"
+                  className="vh-hact"
+                  disabled={busy}
+                  aria-label="从这里分支"
+                  title="从这里分支"
+                  onClick={() => p.onBranchHere?.(entry.id)}
+                >
+                  <GameIcon name="branch" size={18} />
+                </button>
+              )}
+              {p.onDelete && (
+                <button
+                  type="button"
+                  className={`vh-hact del${armedHere ? ' armed' : ''}`}
+                  disabled={busy}
+                  aria-label={armedHere ? '再点一次删' : '删'}
+                  title={scope === 'swipe' ? `删掉第 ${entry.swipeIndex + 1} 版` : '删掉这条'}
+                  onClick={() => del(entry.id, scope)}
+                  onBlur={() => setArmed((a) => (a === entry.id ? null : a))}
+                >
+                  <GameIcon name="delete" size={18} />
+                  {armedHere && <span>再点一次删</span>}
+                </button>
               )}
             </div>
           </div>
@@ -699,11 +715,13 @@ function RawBlock({
 /** 在改的那条:一个框,上面打字,下面一排 保存 / 取消;Esc 取消、Ctrl + 回车保存 */
 function EditBox({
   ed,
+  label,
   onChange,
   onSave,
   onCancel,
 }: {
   ed: Editing;
+  label: string;
   onChange: (draft: string) => void;
   onSave: () => void;
   onCancel: () => void;
@@ -731,7 +749,7 @@ function EditBox({
         ref={ta}
         className="vh-edit"
         spellCheck={false}
-        aria-label="改这条回复的原文"
+        aria-label={label}
         value={ed.draft}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {

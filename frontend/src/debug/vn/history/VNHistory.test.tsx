@@ -125,18 +125,39 @@ describe('VNHistory', () => {
     expect(css).not.toMatch(/--av-acc/);
   });
 
-  it('显示原文:回复合成一整块,标签露成浅色小字,有「改」', () => {
+  it('显示原文:回复合成一整块,标签露成浅色小字,点一下就改', () => {
     const html = renderToStaticMarkup(<VNHistory {...props({ raw: true })} />);
     expect(html).toContain('vh-raw can');
     expect(html).toContain('<span class="vh-tag">&lt;sprite:开心&gt;</span>');
-    expect(html).toContain('aria-label="改原文"');
     expect(html).not.toContain('看这条回复的原文');
   });
 
-  it('生成中不给改原文', () => {
+  it('生成中不给改', () => {
     const html = renderToStaticMarkup(<VNHistory {...props({ raw: true, sending: true })} />);
     expect(html).not.toContain('vh-raw can');
-    expect(html).not.toContain('aria-label="改原文"');
+    expect(html.match(/disabled="" aria-label="改"/g)).toHaveLength(2);
+  });
+
+  it('每条消息开头:改(你说的、她的都有)· 从这里分支 · 删;没给 onBranchHere / onDelete 就只有改', () => {
+    const all = renderToStaticMarkup(<VNHistory {...props({ onDelete: () => {}, onBranchHere: () => {} })} />);
+    expect(all.match(/class="vh-hacts"/g)).toHaveLength(2);
+    expect(all).toContain('title="改你说的话"');
+    expect(all).toContain('title="改这条回复"');
+    expect(all.match(/aria-label="从这里分支"/g)).toHaveLength(2);
+    expect(all.match(/title="删掉这条"/g)).toHaveLength(2);
+    const bare = renderToStaticMarkup(<VNHistory {...props()} />);
+    expect(bare.match(/aria-label="改"/g)).toHaveLength(2);
+    expect(bare).not.toContain('从这里分支');
+    expect(bare).not.toContain('删掉');
+  });
+
+  it('最后一条回复有几版:删的是正在看的这版(和调试台一样)', () => {
+    const three: ChatEntry = { ...entry('a', 'assistant', '「早」'), swipes: ['1', '「早」', '3'], swipeIndex: 1 };
+    const html = renderToStaticMarkup(
+      <VNHistory {...props({ entries: [entry('u', 'user', '你好'), three], onSwipe: () => {}, onDelete: () => {} })} />,
+    );
+    expect(html).toContain('title="删掉第 2 版"');
+    expect(html.match(/title="删掉这条"/g)).toHaveLength(1);
   });
 
   it('对话很长只先排最近几条,上面留一行「往上翻」', () => {

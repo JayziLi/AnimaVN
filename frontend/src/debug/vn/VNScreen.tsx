@@ -33,6 +33,7 @@ import {
   sceneImageUrl,
   sceneThumbUrl,
   spriteImageUrl,
+  type ChatSummary,
   type PackSprite,
   type SceneAsset,
   type SpeakRequest,
@@ -102,6 +103,7 @@ import { gateLists, prefetchTargets } from './prefetchPlan';
 import { menuEscStep } from './menuEsc';
 import { PopWindow } from './ui/PopWindow';
 import type { HistoryData } from './history/logic';
+import { BranchSwitch } from './history/BranchSwitch';
 import { ModelWindowBody, type ModelQuick } from './ModelWindow';
 import { accentCssVars, useVNAccent } from './accent';
 import { useSceneGlass } from './ui/useSceneGlass';
@@ -270,6 +272,10 @@ interface Props {
   chatName: string;
   /** 当前对话最后一次改动的时间 —— 标题画面上的「上次 · 3 小时前」 */
   chatUpdatedAt: string | null;
+  /** 这张卡的全部对话(历史标题里点分支名展开的分支树);和 onLoadChat 一起给 */
+  chats?: ChatSummary[];
+  /** 历史标题里换到另一条分支(读那条对话,历史留着开) */
+  onLoadChat?: (id: string) => void;
   /** 正在读对话 —— 盖一层加载画面 */
   loading: boolean;
   /** 读完另一个存档后要落到的那一句(PendingJump);没有是 null */
@@ -774,6 +780,8 @@ export function VNScreen({
   chatKey,
   chatName,
   chatUpdatedAt,
+  chats,
+  onLoadChat,
   loading,
   pendingJump = null,
   assetsReady = true,
@@ -1225,6 +1233,22 @@ export function VNScreen({
   if (win) lastWin.current = win;
   // 历史小窗口里 Esc 先问内容(在改原文就先退出编辑,不关窗口):历史页挂上来的钩子
   const logEsc = useRef<(() => boolean) | null>(null);
+  // 标题里的分支列表开着:Esc 先收起它
+  const branchEsc = useRef<(() => boolean) | null>(null);
+  // 历史标题里的分支名(点开换分支);没给对话列表就只写名字
+  const chatCrumb = menuCrumb('', chatName).split(' · ').slice(1).join(' · ');
+  const branchSwitch =
+    chats && onLoadChat ? (
+      <BranchSwitch
+        chats={chats}
+        currentId={chatKey}
+        label={chatCrumb || '未命名'}
+        charName={charName}
+        disabled={sending || loading}
+        onPick={onLoadChat}
+        escRef={branchEsc}
+      />
+    ) : null;
   // 右键 / 长按「改原文」开的历史窗口:那条回复一打开就在改,保存完关窗口回游戏(设计稿 whole.js 的 editFromGame)
   const [editFirst, setEditFirst] = useState<string | null>(null);
   useEffect(() => {
@@ -2826,8 +2850,18 @@ export function VNScreen({
         <PopWindow
           title="历史"
           en="Backlog"
-          // 标题后面一行小字:她现在的场景 · 日子(设计稿 AV.historyWindow 的「夜路 · 10-18」)
-          where={menuCrumb('', chatName, scene.bg?.label).split(' · ').slice(1).join(' · ') || undefined}
+          // 标题后面一行小字:她现在的场景 · 日子(设计稿 AV.historyWindow 的「夜路 · 10-18」);
+          // 场景后面的对话名是个按钮,点开换分支(10-31)
+          where={
+            branchSwitch ? (
+              <>
+                {scene.bg?.label && <span className="vh-bs-scene">{scene.bg.label}</span>}
+                {branchSwitch}
+              </>
+            ) : (
+              menuCrumb('', chatName, scene.bg?.label).split(' · ').slice(1).join(' · ') || undefined
+            )
+          }
           width={900}
           height={640}
           full
@@ -2835,7 +2869,7 @@ export function VNScreen({
           theme={paperTheme}
           leaving={winLayer.leaving}
           onClose={() => setWin(null)}
-          onEsc={() => logEsc.current?.() ?? false}
+          onEsc={() => branchEsc.current?.() || (logEsc.current?.() ?? false)}
           right={
             <span className="vn-raw-toggle">
               <Switch sm label="显示原文" checked={rawLog} onChange={setRawLog} />
@@ -2901,11 +2935,14 @@ export function VNScreen({
           bannerSrc={menuBanner}
           headExtra={
             shownMenu === 'log' ? (
-              <span className="vn-raw-toggle">
-                <Switch sm label="显示原文" checked={rawLog} onChange={setRawLog} />
-                显示原文
-                <span className="vn-page-note">标签、宏原样露出来</span>
-              </span>
+              <>
+                {branchSwitch}
+                <span className="vn-raw-toggle">
+                  <Switch sm label="显示原文" checked={rawLog} onChange={setRawLog} />
+                  显示原文
+                  <span className="vn-page-note">标签、宏原样露出来</span>
+                </span>
+              </>
             ) : null
           }
           onClose={closeMenu}

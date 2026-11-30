@@ -34,6 +34,8 @@
   --vh-rail: 22px;
   --vh-av: 44px;
   --vh-gap: 14px;
+  /* 右边按钮那一列每行一样宽:每句的 重听 · 回到这里 和开头那行的 改 · 分支 · 删 左边对齐 */
+  --vh-acts-w: 176px;
   --vh-body: calc(var(--vh-rail) + var(--vh-av) + var(--vh-gap));
   display: flex;
   flex-direction: column;
@@ -76,7 +78,7 @@
 .vh-scene {
   position: relative;
   display: grid;
-  grid-template-columns: var(--vh-rail) calc(var(--vh-av) + var(--vh-gap)) minmax(0, 1fr) auto;
+  grid-template-columns: var(--vh-rail) calc(var(--vh-av) + var(--vh-gap)) minmax(0, 1fr) var(--vh-acts-w);
   align-items: start;
 }
 
@@ -164,7 +166,7 @@
   color: var(--av-ink-2);
 }
 .vh-name {
-  grid-column: 3 / -1;
+  grid-column: 3;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -179,8 +181,71 @@
 .vh-nm.me {
   color: var(--av-ink-2);
 }
-.vh-entry.later > .vh-head {
+.vh-entry.later > .vh-head > :not(.vh-hacts) {
   opacity: 0.45;
+}
+/* 一条消息的 改 · 从这里分支 · 删(10-31,和调试台一样):开头那行右边,和下面每句的按钮对齐;一直在,
+   平时淡一点,移到这条消息上再亮;三个之间留开一点,别挤成一团 */
+.vh-hacts {
+  grid-column: 4;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: -4px;
+  padding-right: 6px;
+  opacity: 0.75;
+  transition: opacity 0.16s;
+}
+.vh-entry:is(:hover, :focus-within) .vh-hacts,
+.vh-hacts.armed {
+  opacity: 1;
+}
+.vh-hact {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  min-width: 32px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  font: 500 12px/1 var(--av-sans);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  color: var(--av-ink-2);
+  cursor: pointer;
+  transition:
+    color 0.16s,
+    background 0.16s,
+    box-shadow 0.16s;
+}
+.vh-hact::before {
+  content: '';
+  position: absolute;
+  inset: min(0px, calc(50% - var(--av-hit) / 2 - 1px));
+}
+.vh-hact:hover:not(:disabled) {
+  color: var(--av-ink);
+  background: var(--av-hair-2);
+}
+.vh-hact:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.vh-hact:focus-visible {
+  outline: 2px solid var(--av-ctl);
+  outline-offset: 2px;
+}
+.vh-hact.del:hover:not(:disabled),
+.vh-hact.del.armed {
+  color: var(--av-bad-ink);
+}
+.vh-hact.del.armed {
+  padding-right: 9px;
+  box-shadow: inset 0 0 0 1px var(--av-bad-ink);
 }
 /* 换版本 ‹ 2 / 3 ›:名字后面一组小按钮 */
 .vh-ver {
@@ -418,14 +483,13 @@
   font-weight: 400;
 }
 
-/* ---------- 右边:原文 · 改 / 重听 · 回到这里(位置固定,哪句没有哪个按钮就空着,别的不挪) ---------- */
+/* ---------- 右边:重听 · 回到这里(位置固定,哪句没有哪个按钮就空着,别的不挪) ---------- */
 .vh-acts {
   grid-column: 4;
   display: grid;
-  grid-template-columns: 30px 62px auto;
+  grid-template-columns: 62px auto;
   align-items: center;
   column-gap: 2px;
-  min-width: 170px;
   margin-top: -2px;
   padding-right: 6px;
 }
@@ -459,15 +523,8 @@
   position: absolute;
   inset: min(0px, calc(50% - var(--av-hit) / 2 - 1px));
 }
-.vh-act.raw {
-  grid-column: 1;
-}
-.vh-act.ed {
-  grid-column: 2;
-  justify-self: start;
-}
 .vh-act.back {
-  grid-column: 3;
+  grid-column: 2;
   justify-self: start;
   margin-left: 6px;
   padding: 0 9px 0 7px;
@@ -496,16 +553,10 @@
   outline: 2px solid var(--av-ctl);
   outline-offset: 2px;
 }
-/* 这条的原文开着:按钮外一圈墨色细线 */
-.vh-act.raw.on {
-  opacity: 1;
-  color: var(--av-ink);
-  box-shadow: inset 0 0 0 1px var(--av-ink);
-}
 
 /* 语音按钮(VoiceButtons,对话框里也用,颜色在 vn.css 是给深色玻璃配的):纸上换成墨色,状态不跟角色色 */
 .vh-acts .vn-voice-ctl {
-  grid-column: 2;
+  grid-column: 1;
   justify-self: start;
   gap: 2px;
 }
@@ -629,12 +680,190 @@
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1);
 }
 
+/* ══════════ 标题里的分支名(BranchSwitch,10-31):点开往下一张分支树,点一条换过去 ══════════
+   游戏上的历史窗口:场景 · [分支名 ▾](PopWindow 的 where);菜单历史页:页头「历史 Backlog」后面 */
+.vh-bs {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+}
+.vh-bs-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  height: 26px;
+  margin: -4px 0;
+  padding: 0 6px 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition:
+    color 0.16s,
+    background 0.16s,
+    box-shadow 0.16s;
+}
+.vh-bs-btn .t {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vh-bs-btn .av-ic {
+  flex: none;
+  opacity: 0.75;
+  transition: rotate 0.16s;
+}
+.vh-bs-btn:hover:not(:disabled),
+.vh-bs.open .vh-bs-btn {
+  color: var(--av-ink);
+  background: var(--av-hair-2);
+  box-shadow: inset 0 0 0 1px var(--av-hair);
+}
+.vh-bs.open .vh-bs-btn .av-ic {
+  rotate: 180deg;
+}
+.vh-bs-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.vh-bs-btn:focus-visible {
+  outline: 2px solid var(--av-ctl);
+  outline-offset: 2px;
+}
+.vh-bs-pop {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 8px);
+  left: 0;
+  width: 380px;
+  max-width: calc(100vw - 32px);
+  max-height: min(420px, 60vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  border-radius: 8px;
+  background: var(--av-solid, var(--av-paper));
+  box-shadow: 0 0 0 1px var(--av-hair), var(--av-shadow-float);
+  font: 400 13.5px/1.4 var(--av-sans);
+  letter-spacing: 0.02em;
+  white-space: normal;
+  color: var(--av-ink);
+  scrollbar-width: thin;
+  scrollbar-color: var(--av-faint) transparent;
+  animation: av-pop-in 0.16s var(--av-ease) backwards;
+}
+.vh-bs-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 10px 6px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.vh-bs-row:hover,
+.vh-bs-row:focus-visible {
+  background: var(--av-hair-2);
+  outline: none;
+}
+/* 现在这条:左边一道墨色细线(和历史里「现在」那句一样) */
+.vh-bs-row.on::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 9px;
+  bottom: 9px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--av-sel, var(--av-ink));
+}
+.vh-bs-ic {
+  flex: none;
+  color: var(--av-dim);
+}
+.vh-bs-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.vh-bs-row.on .vh-bs-name {
+  font-weight: 600;
+}
+.vh-bs-meta {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--av-dim);
+}
+.vh-bs-meta em {
+  padding: 1px 6px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--av-hair);
+  font-size: 11px;
+  font-style: normal;
+  color: var(--av-ink-2);
+}
+/* 游戏上的历史窗口:场景 · 分支名 一行;列表压在历史上面(页头在上一层) */
+.vn-pw-hist .vn-pw-head {
+  z-index: 3;
+}
+.vn-pw-hist .vn-pw-where.is-node {
+  display: flex;
+  align-items: center;
+  overflow: visible;
+}
+.vh-bs-scene {
+  flex: none;
+  white-space: nowrap;
+}
+.vh-bs-scene::after {
+  content: '·';
+  margin: 0 0.2em 0 0.5em;
+}
+.vn-pw-hist.is-full .vh-bs-pop {
+  background: rgba(16, 16, 28, 0.97);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 18px 48px rgba(0, 0, 0, 0.5);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+/* 菜单历史页:紧挨着「历史 Backlog」(别的页头控件靠右);页头压在列表上面一层 */
+.vn-menu-head > .vh-bs {
+  margin-left: 0;
+  font: 500 13px/1.2 var(--av-serif);
+  letter-spacing: 0.1em;
+  color: var(--av-ink-2);
+}
+.vn-menu-head:has(> .vh-bs) {
+  z-index: 2;
+}
+
 /* ---------- 窄屏:按钮挪到文字下面一排 ---------- */
 @media (max-width: 720px) {
   .vh-list {
     --vh-rail: 14px;
     --vh-av: 34px;
     --vh-gap: 10px;
+    --vh-acts-w: auto;
   }
   .vh-acts {
     grid-column: 3;
@@ -697,14 +926,14 @@
     opacity: 1 !important;
     pointer-events: auto;
   }
-  .vh-act.raw::after {
-    content: '原文';
+  .vh-hacts {
+    gap: 8px;
+    opacity: 1;
   }
-  .vh-act.raw.on::after {
-    content: '收起原文';
-  }
-  .vh-act.ed::after {
-    content: '改原文';
+  .vh-hact {
+    height: 36px;
+    min-width: 36px;
+    padding: 0 8px;
   }
   .vh-ver button {
     width: 36px;
@@ -724,10 +953,35 @@
   .vh-eacts .av-kbd {
     display: none;
   }
+  /* 分支名:窗口顶上那行只放它(场景不写),列表铺满窗口宽;菜单页头放不下,手机上去窗口里换 */
+  .vn-pw-hist .vn-pw-where.is-node {
+    display: flex;
+    transform: none;
+  }
+  .vn-pw-hist .vh-bs-scene {
+    display: none;
+  }
+  .vn-pw-hist .vh-bs {
+    position: static;
+  }
+  .vn-pw-hist .vh-bs-pop {
+    top: calc(100% + 4px);
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: none;
+  }
+  .vh-bs-row {
+    min-height: 44px;
+  }
+  .vn-menu-head > .vh-bs {
+    display: none;
+  }
 }
 @media (hover: none) {
   .vh-act,
-  .vh-acts .vn-voice-ctl {
+  .vh-acts .vn-voice-ctl,
+  .vh-hacts {
     opacity: 1 !important;
   }
   .vh-act.back {

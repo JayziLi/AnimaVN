@@ -4571,6 +4571,8 @@ export default function DebugApp() {
             return c ? chatLabel(c) : '';
           })()}
           chatUpdatedAt={chats.find((x) => x.id === chatId)?.updated_at ?? null}
+          chats={chats}
+          onLoadChat={(id) => void loadChat(id)}
           loading={chatLoading}
           pendingJump={pendingJump}
           assetsReady={spritePacks.ready && scenePlugin.ready && states.ready}
@@ -4648,7 +4650,8 @@ export default function DebugApp() {
               ) : null;
             }
             if (page === 'log') {
-              // 历史 = 一句一行的纸面列表(vn/history);「显示原文」时改原文走 editMessage,保存后从第一处改过的那句开始播
+              // 历史 = 一句一行的纸面列表(vn/history);「显示原文」时改原文走 editMessage,保存后从第一处改过的那句开始播。
+              // 每条消息的 改 / 从这里分支 / 删 和调试台聊天区是同一套(editMessage / branchHere / deleteAt)
               return (
                 <VNHistory
                   entries={entries}
@@ -4665,6 +4668,8 @@ export default function DebugApp() {
                   sending={sending}
                   onJump={ctx.jumpTo}
                   onEdit={editMessage}
+                  onDelete={deleteAt}
+                  onBranchHere={(id) => void branchHere(id)}
                   onSwipe={ctx.swipe}
                   editFirst={ctx.editFirst}
                   onEditDone={ctx.editDone}

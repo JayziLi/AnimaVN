@@ -92,9 +92,7 @@ export type HistoryRow = LineRow | UserRow | PlainRow | ReplyRow;
 export interface RowOptions {
   /** 「显示原文」整页打开了 */
   raw: boolean;
-  /** 单独展开原文的回复(entry.id) */
-  one: ReadonlySet<string>;
-  /** 正在改的回复 */
+  /** 正在改的那条(她的回复改的是原文,改的时候摊开原文) */
   editingId: string | null;
   data: HistoryData;
   /** 展开宏之后的正文;用户消息、没切句的回复用 */
@@ -108,8 +106,7 @@ export interface RowOptions {
 const lineRole = (ln: VNLine): LineRole => (ln.player ? 'player' : ln.speaker ? 'char' : 'narr');
 
 /** 一条回复的原文是不是摊开着 */
-export const showsRaw = (id: string, o: Pick<RowOptions, 'raw' | 'one' | 'editingId'>): boolean =>
-  o.raw || o.one.has(id) || o.editingId === id;
+export const showsRaw = (id: string, o: Pick<RowOptions, 'raw' | 'editingId'>): boolean => o.raw || o.editingId === id;
 
 /** 一条对话条目排成几行 */
 export function entryRows(entry: ChatEntry, o: RowOptions): HistoryRow[] {
@@ -336,6 +333,37 @@ export function rawSegments(raw: string, kinds: readonly TagKind[]): RawSeg[] {
     last = s.end;
   }
   if (last < raw.length) out.push({ text: raw.slice(last), mark: false });
+  return out;
+}
+
+/**
+ * 历史标题里点分支名展开的列表:和调试台「对话历史」一样按 parent_chat_id 排成树,
+ * 同一层最近更新的在前;父对话不在列表里(删了 / 只导入了分支)的当根。depth = 缩进几层
+ */
+export function branchRows<T extends { id: string; parent_chat_id: string | null; updated_at: string }>(
+  chats: readonly T[],
+  time: (s: string) => number,
+): { chat: T; depth: number }[] {
+  const byId = new Map(chats.map((c) => [c.id, c]));
+  const kids = new Map<string, T[]>();
+  const roots: T[] = [];
+  for (const c of chats) {
+    const pid = c.parent_chat_id;
+    if (pid && pid !== c.id && byId.has(pid)) kids.set(pid, [...(kids.get(pid) ?? []), c]);
+    else roots.push(c);
+  }
+  const newer = (a: T, b: T) => time(b.updated_at) - time(a.updated_at);
+  const out: { chat: T; depth: number }[] = [];
+  const seen = new Set<string>();
+  const walk = (c: T, depth: number) => {
+    if (seen.has(c.id)) return;
+    seen.add(c.id);
+    out.push({ chat: c, depth });
+    for (const k of [...(kids.get(c.id) ?? [])].sort(newer)) walk(k, depth + 1);
+  };
+  for (const r of [...roots].sort(newer)) walk(r, 0);
+  // 父指针绕成圈的(坏数据)没有根,也别丢
+  for (const c of chats) walk(c, 0);
   return out;
 }
 

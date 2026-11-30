@@ -3,6 +3,7 @@ import type { SpeakRequest } from '../../lib/api';
 import type { ChatEntry } from '../../lib/chatEntry';
 import type { TagHit, TagKind, VNLine } from '../script';
 import {
+  branchRows,
   editNote,
   entryRows,
   firstChanged,
@@ -49,7 +50,6 @@ const dataOf = (map: Record<string, LogLines>, over: Partial<HistoryData> = {}):
 });
 const opts = (data: HistoryData, over: Partial<RowOptions> = {}): RowOptions => ({
   raw: false,
-  one: new Set(),
   editingId: null,
   data,
   sending: false,
@@ -101,13 +101,12 @@ describe('entryRows', () => {
     });
   });
 
-  it('单独展开 / 正在改的那条也是整块,别的条不动', () => {
+  it('正在改的那条也是整块,别的条不动', () => {
     const e = entry('a', 'assistant', '「早」');
     const data = dataOf({ a: ll([say('「早」')]) });
-    expect(entryRows(e, opts(data, { one: new Set(['a']) }))[0].kind).toBe('reply');
     expect(entryRows(e, opts(data, { editingId: 'a' }))[0].kind).toBe('reply');
-    expect(entryRows(e, opts(data, { one: new Set(['b']) }))[0].kind).toBe('line');
-    expect(showsRaw('a', { raw: false, one: new Set(), editingId: null })).toBe(false);
+    expect(entryRows(e, opts(data, { editingId: 'b' }))[0].kind).toBe('line');
+    expect(showsRaw('a', { raw: false, editingId: null })).toBe(false);
   });
 
   it('还没切出句子的回复整段放一行,摘掉标签', () => {
@@ -273,6 +272,22 @@ describe('historyBlocks', () => {
     const [b] = historyBlocks([entries[2]], 2, 2, opts(now));
     expect(b.later).toBe(false);
     expect(b.items.flatMap((it) => (it.t === 'row' ? [it.later] : []))).toEqual([false, true]);
+  });
+});
+
+describe('branchRows', () => {
+  const c = (id: string, parent: string | null, updated: number) => ({ id, parent_chat_id: parent, updated_at: String(updated) });
+  const t = (s: string) => Number(s);
+  const ids = (rows: { chat: { id: string }; depth: number }[]) => rows.map((r) => `${'-'.repeat(r.depth)}${r.chat.id}`);
+
+  it('按父对话排成树,同一层最近更新的在前', () => {
+    const chats = [c('a', null, 1), c('b', null, 5), c('a1', 'a', 2), c('a2', 'a', 9), c('a2x', 'a2', 3)];
+    expect(ids(branchRows(chats, t))).toEqual(['b', 'a', '-a2', '--a2x', '-a1']);
+  });
+
+  it('父对话不在列表里的当根;父指针绕成圈的也不丢', () => {
+    expect(ids(branchRows([c('x', 'gone', 1)], t))).toEqual(['x']);
+    expect(ids(branchRows([c('p', 'q', 1), c('q', 'p', 2)], t)).sort()).toEqual(['-q', 'p'].sort());
   });
 });
 

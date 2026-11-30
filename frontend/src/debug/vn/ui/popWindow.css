@@ -132,9 +132,12 @@
   flex-direction: column;
   overflow: auto;
 }
-/* 历史:里面是菜单历史页同一份内容,让它自己滚 */
+/* 历史:里面是菜单历史页同一份内容,让它自己滚。
+   列表往右伸 18px 放滚动条(history.css .vn-pw-hist .vh-scroll),这里跟着伸进窗口右边的内边距,不然滚动条整条被裁掉 */
 .vn-pw-hist .vn-pw-body {
   overflow: hidden;
+  margin-right: -18px;
+  padding-right: 18px;
 }
 .vn-pw-hist .vn-pw-body > * {
   flex: 1;
@@ -467,6 +470,7 @@
   }
   /* 历史:滚的是里面那份列表,内边距挪到它身上(每句左右各伸出 8px 的底色不被裁掉) */
   .vn-pw-hist .vn-pw-body {
+    margin: 0;
     padding: 0;
   }
   .vn-pw-hist .vn-pw-body .vh-scroll {
