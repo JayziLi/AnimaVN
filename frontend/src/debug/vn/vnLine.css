@@ -728,9 +728,12 @@
   cursor: inherit;
   transition: opacity 0.2s, background 0.16s;
 }
+/* 行高是 1,字框只有一个字号高:p、g、j 的尾巴会被 overflow 裁掉。上下垫一点再收回来,占的位置不变 */
 .ga-name .nm {
   overflow: hidden;
   text-overflow: ellipsis;
+  padding-block: 0.25em;
+  margin-block: -0.25em;
 }
 .ga.narr .ga-name {
   opacity: 0;
