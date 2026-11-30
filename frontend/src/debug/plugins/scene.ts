@@ -12,7 +12,7 @@
  * 场景走。
  *
  * CG 也是「状态」,而且分两层(设计见 docs/superpowers/specs/2026-10-03-cg-plugin-design.md):
- *   构图  AI / Jev 点的是它,写一次一直显示,直到换成别的或者写 <cg:无>
+ *   构图  AI / Jev 点的是它,写一次一直显示,直到换成别的或者写 <cg:无>,或者下一条回复出字(见 cgResetsAt)
  *   差分  构图下面挂的几张(名字是立绘的表情名),画面上那张跟着当前这句的表情换
  * CG 和背景、音乐互不牵连(10-03 用户定):出 CG 不换曲子,换场景也不收 CG。
  */
@@ -22,7 +22,7 @@ import type { SceneAsset } from '../lib/api';
 import type { PresetOrderEntry, TavernPreset } from '../lib/presetParser';
 import type { ChatEntry } from '../lib/chatEntry';
 import { extractTags, type TagKind } from '../vn/script';
-import { jevText } from './jevNotes';
+import { jevKindsOf, jevText } from './jevNotes';
 import {
   buildTagRegExp,
   insertPluginBlock,
@@ -88,6 +88,16 @@ export const DEFAULT_BG_PROMPT = `[场景指令]
 - 列表里没有完全对应的地点时，选最接近的一个
 - 标签单独写，不要放进引号或括号里，也不要解释它`;
 
+/**
+ * CG 块里讲「写一次显示多久」的那两条。2026-11-21 起每条回复开头收起上一条留下的 CG(cgResetsAt),
+ * 以前那一条说的是「一直显示」:存着的说明书里还是这句原话的,读取时换成新的两条(normalizeSceneConfig)。
+ * 卡带给的另一个版本也要照着改
+ */
+const OLD_CG_KEEP_LINE =
+  '- 插入一次以后 CG 会一直显示，直到换成别的或者写 {{cg_off_tag}}；场面还在继续时，中间只是说话、想事情，不用再写';
+export const CG_KEEP_LINES = `- 插入一次以后，这条回复里 CG 会一直显示，直到换成别的或者写 {{cg_off_tag}}；场面还在继续时，中间只是说话、想事情，不用再写
+- 每条回复开头 CG 会自动收起：上一条的场面还在继续，就在第一句前面再写一次`;
+
 /** CG 块的默认正文(中性说法,公开版用它);装了给出另一个版本的卡带就用卡带的(plugins/texts.ts) */
 const NEUTRAL_CG_PROMPT = `[CG 指令]
 画面上可以显示一张 CG（事件插图），代替立绘和背景。可以用的 CG：
@@ -95,7 +105,7 @@ const NEUTRAL_CG_PROMPT = `[CG 指令]
 当前画面：{{current_cg}}
 
 剧情进入某张 CG 对得上的关键场面时（先看在哪里、正在做什么；衣着和小细节只是参考，对不上也可以用场面最接近的那张），在那一句前面插入 {{cg_tag}}，把「CG名」换成上面列表里的一个名字，一字不差。
-- 插入一次以后 CG 会一直显示，直到换成别的或者写 {{cg_off_tag}}；场面还在继续时，中间只是说话、想事情，不用再写
+${CG_KEEP_LINES}
 - 场面或动作变了，就在变的那一句插入新的 CG
 - 这段场面结束、回到日常时，在那一句前面插入 {{cg_off_tag}}
 - 哪张都对不上时不要硬选
@@ -149,8 +159,10 @@ export const isCgOff = (label: string) => CG_OFF_WORDS.has(label.trim().toLowerC
 export function normalizeSceneConfig(kind: SceneKindKey, raw: unknown): ScenePluginConfig {
   const r = objectOf(raw);
   const j = objectOf(r.jev);
+  const base = normalizePluginConfig(raw, SCENE[kind].defaults, SCENE[kind].placeholder);
   return {
-    ...normalizePluginConfig(raw, SCENE[kind].defaults, SCENE[kind].placeholder),
+    ...base,
+    blockPrompt: kind === 'cg' ? base.blockPrompt.replace(OLD_CG_KEEP_LINE, () => CG_KEEP_LINES) : base.blockPrompt,
     mode: normalizeTagMode(r.mode),
     jev: {
       threshold: thresholdOf(j.threshold, SWITCH_THRESHOLD.default, SWITCH_THRESHOLD.min, SWITCH_THRESHOLD.max),
@@ -205,6 +217,17 @@ export interface SceneState {
   /** 画面上的 CG(构图);没有是 null。具体哪张差分看表情,见 cgFrameFor */
   cg: SceneAsset | null;
 }
+
+/**
+ * 这条回复开头收不收上一条留下的 CG(2026-11-21 用户定,和 AI 生图一样):生成时保持,这条一出字就收起,
+ * 除非这条自己在第一句写了 CG。调用方只在这条有句子时问(还一句都没有 = 还在等,保持)。
+ * CG 是 Jev 标的不收:Jev 每句都判「现在这张还对得上吗」,第一句判「不换」就是这条自己的 CG
+ */
+export const cgResetsAt = (entry: ChatEntry): boolean =>
+  entry.role === 'assistant' && !jevKindsOf(entry).includes('cg');
+
+/** 收起 CG(本来就没有时原样返回) */
+export const withoutCg = (s: SceneState): SceneState => (s.cg ? { ...s, cg: null } : s);
 
 export const backgroundsOf = (assets: readonly SceneAsset[]) => assets.filter((a) => a.kind === 'bg');
 export const bgmsOf = (assets: readonly SceneAsset[]) => assets.filter((a) => a.kind === 'bgm');
@@ -281,6 +304,8 @@ export function applySceneTag(
 interface EntryFold {
   kinds: readonly TagKind[];
   tags: ReturnType<typeof extractTags>['tags'];
+  /** 开头收不收上一条留下的 CG:有字、CG 不是 Jev 标的(cgResetsAt) */
+  resets: boolean;
   assets: readonly SceneAsset[];
   cgOk: ((cg: SceneAsset, entryIndex: number) => boolean) | undefined;
   index: number;
@@ -293,6 +318,7 @@ const sameScene = (a: SceneState, b: SceneState) => a.bg === b.bg && a.bgm === b
 /**
  * 整段对话末尾的状态 —— 组装提示词时 {{current_bg}} / {{current_bgm}} 用它。
  * 只摘标签、不切句:句子边界不影响标签的先后顺序。Jev 标的合并进来一起算。
+ * 上一条留下的 CG:这条有字了就先收起,和视觉小说里一样(cgResetsAt);一个字都还没有(在等)时保持。
  * cgOk:形态开着时,第 i 条那里这张 CG 能不能出(plugins/forms.ts 的 cgOkAt)。不能出的 CG 标签不算,
  * 走到不能出的那一条就收起(切回来也不带回)。不切句,所以按每条末尾的形态算
  */
@@ -312,14 +338,21 @@ export function sceneAtEnd(
       return;
     }
     const from = state;
-    const tags = sameTags ? hit.tags : e.role === 'assistant' ? extractTags(jevText(e, kinds), kinds, false).tags : [];
+    let tags = sameTags ? hit.tags : [];
+    let resets = sameTags ? hit.resets : false;
+    if (!sameTags && e.role === 'assistant') {
+      const x = extractTags(jevText(e, kinds), kinds, false);
+      tags = x.tags;
+      resets = x.text.trim() !== '' && cgResetsAt(e);
+    }
+    if (resets) state = withoutCg(state);
     for (const t of tags) {
       const next = applySceneTag(state, t, assets);
       if (t.kind === 'cg' && cgOk && next.cg && next.cg !== state.cg && !cgOk(next.cg, i)) continue;
       state = next;
     }
     if (cgOk && state.cg && !cgOk(state.cg, i)) state = { ...state, cg: null };
-    foldOfEntry.set(e, { kinds, tags, assets, cgOk, index: i, from, to: state });
+    foldOfEntry.set(e, { kinds, tags, resets, assets, cgOk, index: i, from, to: state });
   });
   return state;
 }

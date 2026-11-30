@@ -3,9 +3,10 @@
  * 从第一条回复一路累计过来。从 VNScreen 原样搬来(素材架构第 1a 期),规则一个字没改;形态从 ctx.forms 问。
  *
  * 时间线(timeline.ts)逐句给出同样的结果。这一份只留给测试和回放检查对照,第 1 期结束后删掉。
+ * 2026-11-21 两边一起加了一条:上一条留下的 CG,这条一出字就收起,除非这条自己写了(scene.cgResetsAt)
  */
 import type { SceneAsset } from '../lib/api';
-import { applySceneTag, cgFrameFor, initialScene, type SceneState } from '../plugins/scene';
+import { applySceneTag, cgFrameFor, cgResetsAt, initialScene, withoutCg, type SceneState } from '../plugins/scene';
 import { spriteLabelAfter } from '../plugins/voice';
 import type { TagHit } from '../vn/script';
 import type { Beat } from './beats';
@@ -39,6 +40,10 @@ export function legacyCursorState(beats: readonly Beat[], beatIndex: number, lin
   };
   for (let i = 0; i <= beatIndex; i++) {
     const b = beats[i];
+    if ((b.parsed?.lines.length ?? 0) > 0 && cgResetsAt(b.entry) && state.cg) {
+      state = withoutCg(state);
+      cgFrom = null;
+    }
     for (const h of b.parsed?.hits ?? []) {
       if (i === beatIndex && (h.lineIndex === -1 || h.lineIndex > line)) continue;
       if (h.kind === 'cg' && lens) {

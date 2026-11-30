@@ -4,6 +4,7 @@
  * - 一句的状态 = 这句以前(含这句)的标签依次生效以后的样子;写在回复末尾的标签(-1)这条看不到,下一条开头才生效
  * - 立绘:精确或模型认出来的才切;还在认的、认不出的保持上一个(没有立绘的卡认不出时用原词);路人、玩家台词前的不算
  * - 背景、音乐、CG:scene.applySceneTag;形态开着时 CG 过形态门(ctx.forms)
+ * - 上一条留下的 CG:这条一出字就收起,除非这条自己写了(scene.cgResetsAt);一句都还没有时保持
  * - 玩家在检查器里手改了表情的句子(plugins/manualMarks.ts):只这一句用玩家选的,不做形态换算;累计结果不变,下一句照旧
  * 每条回复按「切好的回复 + 开头的状态 + 输入」缓存,结束状态串成链:流式时只重算正在写的那条。
  */
@@ -11,7 +12,7 @@ import type { PackSprite, SceneAsset } from '../lib/api';
 import type { VnManualMark } from '../lib/chatEntry';
 import type { EmotionContext } from '../plugins/emotionMatch';
 import { manualAt, manualLabel, manualOf } from '../plugins/manualMarks';
-import { applySceneTag, cgFrameFor, initialScene, type SceneState } from '../plugins/scene';
+import { applySceneTag, cgFrameFor, cgResetsAt, initialScene, withoutCg, type SceneState } from '../plugins/scene';
 import { spriteLabelAfter } from '../plugins/voice';
 import type { ParsedReply, TagHit } from '../vn/script';
 import type { Beat } from './beats';
@@ -175,10 +176,20 @@ function inLineOrder(hits: readonly TagHit[]): boolean {
   return true;
 }
 
+/**
+ * 这条从哪接着累计:有句子了、上一条留下的 CG 要收(plugins/scene.ts 的 cgResetsAt)就先收起。
+ * 一句都还没有(还在等)时照旧是上一条的结尾 —— 生成时画面保持
+ */
+const ownStart = (beat: Beat, start: Fold): Fold =>
+  start.scene.cg && (beat.parsed?.lines.length ?? 0) > 0 && cgResetsAt(beat.entry)
+    ? { ...start, scene: withoutCg(start.scene), cgFrom: null }
+    : start;
+
 function computeEntry(beat: Beat, start: Fold, ctx: TimelineCtx): EntryTimeline {
   const id = beat.entry.id;
   const p = beat.parsed;
   if (!p) return { start, lines: [], empty: viewOf(start, id, 0, ctx), end: start };
+  const own = ownStart(beat, start);
   const { hits } = p;
   // 这个分支里手改了表情的句子:找不到那张立绘(删了、停用了)的当没改
   const marks = manualOf(beat.entry);
@@ -188,7 +199,7 @@ function computeEntry(beat: Beat, start: Fold, ctx: TimelineCtx): EntryTimeline 
   };
   const lines: LineState[] = [];
   if (inLineOrder(hits)) {
-    let fold = start;
+    let fold = own;
     let k = 0;
     for (let i = 0; i < p.lines.length; i++) {
       while (k < hits.length && hits[k].lineIndex === i) fold = applyHit(fold, hits[k++], id, ctx);
@@ -196,10 +207,10 @@ function computeEntry(beat: Beat, start: Fold, ctx: TimelineCtx): EntryTimeline 
     }
   } else {
     // 顺序乱了(很少见):每句都从这条开头重新累计,和视觉小说原来的算法一样
-    for (let i = 0; i < p.lines.length; i++) lines.push(viewOf(foldUpTo(start, hits, i, id, ctx), id, i, ctx, manual(i)));
+    for (let i = 0; i < p.lines.length; i++) lines.push(viewOf(foldUpTo(own, hits, i, id, ctx), id, i, ctx, manual(i)));
   }
-  const empty = lines[0] ?? viewOf(foldUpTo(start, hits, 0, id, ctx), id, 0, ctx);
-  let end = start;
+  const empty = lines[0] ?? viewOf(foldUpTo(own, hits, 0, id, ctx), id, 0, ctx);
+  let end = own;
   for (const h of hits) end = applyHit(end, h, id, ctx);
   return { start, lines, empty, end };
 }
@@ -210,6 +221,8 @@ interface CachedEntry {
   ctx: TimelineCtx;
   /** 这个分支的手改记号(存档里那个数组) */
   manual: readonly VnManualMark[] | undefined;
+  /** 开头收不收上一条的 CG(Jev 标不标 CG 不一定改切好的回复,单独比) */
+  resets: boolean;
   out: EntryTimeline;
 }
 /**
@@ -224,13 +237,15 @@ export function entryTimeline(beat: Beat, start: Fold, ctx: TimelineCtx): EntryT
   const p = beat.parsed;
   if (!p) return computeEntry(beat, start, ctx);
   const manual = manualOf(beat.entry);
+  const resets = cgResetsAt(beat.entry);
   const hit = entryCache.get(p);
-  const same = hit !== undefined && hit.id === beat.entry.id && hit.start === start && hit.ctx === ctx;
+  const same =
+    hit !== undefined && hit.id === beat.entry.id && hit.start === start && hit.ctx === ctx && hit.resets === resets;
   if (same && hit.manual === manual) return hit.out;
   let out = computeEntry(beat, start, ctx);
   // 只是手改记号变了:手改不进累计结果,结尾用原来那个对象,后面各条的缓存还接得上
   if (same) out = { ...out, end: hit.out.end };
-  entryCache.set(p, { id: beat.entry.id, start, ctx, manual, out });
+  entryCache.set(p, { id: beat.entry.id, start, ctx, manual, resets, out });
   return out;
 }
 

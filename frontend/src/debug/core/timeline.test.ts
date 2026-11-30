@@ -266,3 +266,51 @@ describe('a line whose emotion the player changed in the inspector', () => {
     expect(back.entries[0].lines).toEqual(one.entries[0].lines);
   });
 });
+
+describe('a CG left from the previous reply (2026-11-21: same rule as AI pictures)', () => {
+  const sprites = [sprite('s1', '微笑')];
+  const sceneAssets = [asset({ id: 'c1', kind: 'cg', label: '烟花' }), asset({ id: 'c2', kind: 'cg', label: '海边' })];
+  const ctx = ctxOf({ sprites, sceneAssets });
+  const before = [beat('a0', 3, [hit('cg', '烟花', 1)]), beat('u1', 0, [], 'user')];
+  const cgs = (beats: Beat[], index: number) => {
+    const tl = buildTimeline(beats, ctx);
+    const n = Math.max(1, beats[index].parsed?.lines.length ?? 0);
+    return Array.from({ length: n }, (_, line) => stateAt(tl, index, line).scene.cg?.id ?? null);
+  };
+  /** 这条的 CG 是 Jev 标的(swipe_info.jev.kinds 里有 cg) */
+  const byJev = (b: Beat): Beat => ({
+    ...b,
+    entry: { ...b.entry, swipeInfo: [{ sendDate: '', jev: { kinds: ['cg'], notes: [] } }] } as unknown as ChatEntry,
+  });
+
+  it('stays while the new reply has no lines yet (still generating)', () => {
+    expect(cgs([...before, beat('a2', 0, [])], 2)).toEqual(['c1']);
+  });
+
+  it('goes away once the new reply has a line, unless it writes its own', () => {
+    expect(cgs([...before, beat('a2', 3, [])], 2)).toEqual([null, null, null]);
+    expect(cgs([...before, beat('a2', 2, [hit('cg', '烟花', 0)])], 2)).toEqual(['c1', 'c1']);
+    expect(cgs([...before, beat('a2', 3, [hit('cg', '海边', 2)])], 2)).toEqual([null, null, 'c2']);
+  });
+
+  it('the next reply starts from what the last line showed', () => {
+    const beats = [...before, beat('a2', 2, []), beat('u3', 0, [], 'user'), beat('a4', 0, [])];
+    expect(cgs(beats, 4)).toEqual([null]);
+  });
+
+  it('is kept when Jev labels the CG: Jev asks at the first line whether it still fits', () => {
+    expect(cgs([...before, byJev(beat('a2', 2, []))], 2)).toEqual(['c1', 'c1']);
+  });
+
+  it('the old rules (legacy cursor) agree', () => {
+    for (const beats of [
+      [...before, beat('a2', 3, [hit('cg', '海边', 2)])],
+      [...before, byJev(beat('a2', 2, []))],
+      [...before, beat('a2', 0, [])],
+    ]) {
+      const tl = buildTimeline(beats, ctx);
+      for (let line = 0; line < Math.max(1, beats[2].parsed?.lines.length ?? 0); line++)
+        expect(stateAt(tl, 2, line)).toEqual(legacyCursorState(beats, 2, line, ctx));
+    }
+  });
+});

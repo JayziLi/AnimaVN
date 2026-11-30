@@ -101,6 +101,7 @@ import { echoHoldMs, playerSaid } from './echo';
 import { replyAfter } from './between';
 import { waitLabel } from './waitLabel';
 import { followReply, type Cursor } from './followReply';
+import { illusSource } from './illusSource';
 import { gateLists, prefetchTargets } from './prefetchPlan';
 import { menuEscStep } from './menuEsc';
 import { PopWindow } from './ui/PopWindow';
@@ -1043,8 +1044,10 @@ export function VNScreen({
     [switches.cg, cgKey, cgUrl, cgGroup, cgFocus],
   );
   // 这一句有 CG:CG 层盖住立绘(CG 自带黑底,立绘留在底下不单独淡),立绘切换特效也跟着不放
-  // 生成的插图(卡带):这句有就盖在 CG 层上显示它,和 CG 一样盖住立绘
-  const illusView = beat && illustrations ? illustrations.viewAt(beat.entry, line) : null;
+  // 生成的插图(卡带):这句有就盖在 CG 层上显示它,和 CG 一样盖住立绘。
+  // 等回复时接着显示开口那一刻的那张,新回复一出字就看它自己的,见 illusSource.ts
+  const illusAt = illustrations ? illusSource(beats, beatIndex, line) : null;
+  const illusView = illusAt && illustrations ? illustrations.viewAt(illusAt.entry, illusAt.line) : null;
   const illusKey = illusView ? `illus:${illusView.key}` : null;
   const illusSrc = illusView?.src ?? null;
   const illusFocus = illusView?.focus ?? 50;

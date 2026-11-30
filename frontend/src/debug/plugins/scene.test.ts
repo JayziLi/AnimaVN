@@ -8,6 +8,7 @@ import {
   cgsOf,
   initialScene,
   isCgOff,
+  normalizeSceneConfig,
   sceneAtEnd,
   sceneMacros,
   sceneTagKind,
@@ -130,33 +131,76 @@ describe('CG at the end of a chat', () => {
     swipeInfo: [{ sendDate: '' }],
     overswipe: 'regenerate',
   });
-  const chat = [reply('a', '<cg:同衾>「嗯」'), reply('b', '<bg:温泉>「走吧」'), reply('c', '「到了」')];
+  // 每条回复开头会收起上一条留下的 CG(2026-11-21):场面还在继续时,每条在第一句前面再写一次
+  const chat = [reply('a', '<cg:同衾>「嗯」'), reply('b', '<cg:同衾><bg:温泉>「走吧」'), reply('c', '<cg:同衾>「到了」')];
 
-  it('keeps the CG across replies and scene changes', () => {
+  it('keeps the CG across scene changes', () => {
     expect(sceneAtEnd(chat, kinds, ASSETS)).toMatchObject({ bg: spring, cg: nap });
+  });
+
+  it('puts the CG left from before away once a reply has text without its own', () => {
+    expect(sceneAtEnd([...chat, reply('d', '「回去吧」')], kinds, ASSETS)).toMatchObject({ bg: spring, cg: null });
+    expect(sceneAtEnd([...chat, reply('d', '「回去吧」<cg:温泉散步>「嗯」')], kinds, ASSETS).cg).toBe(walk);
+    // 还一个字都没有(在等回复):保持
+    expect(sceneAtEnd([...chat, { ...reply('w', ''), streaming: true }], kinds, ASSETS).cg).toBe(nap);
+    // CG 是 Jev 标的:不收,Jev 判第一句时会问现在这张还对不对得上
+    const stats = { kinds: ['cg' as const], lines: 1, requests: 1, tokens: 0, maxMs: 0, failed: 0, notes: [] };
+    const jev: ChatEntry = { ...reply('j', '「回去吧」'), swipeInfo: [{ sendDate: '', jev: stats }] };
+    expect(sceneAtEnd([...chat, jev], kinds, ASSETS).cg).toBe(nap);
   });
 
   it('skips CGs the form there does not allow and puts the CG away on the way', () => {
     // 第 1 条起是 CG 不能出的形态:走到那里就收起,之后不带回
     const okUntil = (last: number) => (_cg: SceneAsset, i: number) => i <= last;
     expect(sceneAtEnd(chat, kinds, ASSETS, okUntil(0)).cg).toBeNull();
+    // 第 1 条不能出:那条的标签不算、带过来的收起;第 2 条又能出了,它自己又写了才出
     const back = (_cg: SceneAsset, i: number) => i !== 1;
-    expect(sceneAtEnd(chat, kinds, ASSETS, back).cg).toBeNull();
+    expect(sceneAtEnd(chat.slice(0, 2), kinds, ASSETS, back).cg).toBeNull();
+    expect(sceneAtEnd(chat, kinds, ASSETS, back).cg).toBe(nap);
     // 能出的形态里来了新的 CG 标签:照常出;不能出的那张不算
     const more = [...chat, reply('d', '<cg:温泉散步>「♡」')];
     expect(sceneAtEnd(more, kinds, ASSETS, back).cg).toBe(walk);
-    expect(sceneAtEnd(more, kinds, ASSETS, (cg) => cg !== walk).cg).toBe(nap);
+    // 不能出的那张不算,上一条留下的也照样收起
+    expect(sceneAtEnd(more, kinds, ASSETS, (cg) => cg !== walk).cg).toBeNull();
   });
 
   it('follows the reply being written while the earlier replies are reused as they are', () => {
     // 生成中:前面几条是同一批对象,只有最后那条每段字换一个新对象
     const writing = (text: string): ChatEntry => ({ ...reply('w', text), streaming: true });
-    expect(sceneAtEnd([...chat, writing('「去')], kinds, ASSETS)).toMatchObject({ bg: spring, cg: nap });
+    expect(sceneAtEnd([...chat, writing('')], kinds, ASSETS)).toMatchObject({ bg: spring, cg: nap });
+    expect(sceneAtEnd([...chat, writing('「去')], kinds, ASSETS)).toMatchObject({ bg: spring, cg: null });
     expect(sceneAtEnd([...chat, writing('「去哪」<cg:温泉散步>')], kinds, ASSETS).cg).toBe(walk);
-    expect(sceneAtEnd([...chat, writing('「去哪」<bg:草庵>')], kinds, ASSETS)).toMatchObject({ bg: hut, bgm: daily, cg: nap });
+    expect(sceneAtEnd([...chat, writing('「去哪」<bg:草庵>')], kinds, ASSETS)).toMatchObject({ bg: hut, bgm: daily, cg: null });
     // 前面一条改了(新对象):从那条起重算,后面没改的那条照样跟着新状态走
     const edited = [chat[0], reply('b', '「走吧」'), chat[2]];
     expect(sceneAtEnd(edited, kinds, ASSETS)).toMatchObject({ bg: hut, cg: nap });
     expect(sceneAtEnd(chat, kinds, ASSETS)).toMatchObject({ bg: spring, cg: nap });
+  });
+});
+
+describe('CG instructions for the AI', () => {
+  // 2026-11-21 起每条回复开头收起上一条的 CG:说明书里要告诉 AI 场面还在继续时第一句前再写一次
+  const OLD = '- 插入一次以后 CG 会一直显示，直到换成别的或者写 {{cg_off_tag}}；场面还在继续时，中间只是说话、想事情，不用再写';
+
+  it('the default tells the AI to write the CG again at the start of each reply', () => {
+    const p = SCENE.cg.defaults.blockPrompt;
+    expect(p).not.toContain(OLD);
+    expect(p).toContain('每条回复开头 CG 会自动收起');
+  });
+
+  it('a saved copy of the old wording gets the new rule; other edits stay as they are', () => {
+    const saved = `[CG 指令]
+我自己改的开头
+${OLD}
+- 我自己加的一条`;
+    const got = normalizeSceneConfig('cg', { blockPrompt: saved }).blockPrompt;
+    expect(got).not.toContain(OLD);
+    expect(got).toContain('我自己改的开头');
+    expect(got).toContain('- 我自己加的一条');
+    expect(got).toContain('每条回复开头 CG 会自动收起');
+    const mine = '[CG 指令]\n全是我自己写的';
+    expect(normalizeSceneConfig('cg', { blockPrompt: mine }).blockPrompt).toBe(mine);
+    // 背景、音乐不碰
+    expect(normalizeSceneConfig('bg', { blockPrompt: saved }).blockPrompt).toBe(saved);
   });
 });
