@@ -273,6 +273,29 @@
    ],
    "local": {},
    "global": {}
+  },
+  {
+   "id": "if 和 else 的大小写",
+   "texts": [
+    "{{IF 1}}a{{/IF}}|{{If 1}}b{{ELSE}}c{{/If}}|{{if 1}}d{{/IF}}",
+    "{{if 0}}a{{ELSE}}b{{/if}}|{{if 1}}a{{Else}}b{{/if}}",
+    "{{if 0}}a{{Else}}b{{else}}c{{/if}}",
+    "{{if 1}}{{if 0}}a{{/IF}}b{{else}}c{{/if}}",
+    "{{if 0}}{{IF 1}}x{{else}}y{{/IF}}{{else}}z{{/if}}",
+    "{{if 1}}{{IF 0}}x{{else}}y{{/IF}}|{{else}}z{{/if}}",
+    "{{if 0}}a{{ else }}b{{/if}}|{{ELSE}}|{{else}}"
+   ],
+   "expected": [
+    "a|bc|d",
+    "|ab",
+    "c",
+    "bc",
+    "y{{/IF}}z",
+    "{{IF 0}}x",
+    "b||"
+   ],
+   "local": {},
+   "global": {}
   }
  ]
 }

@@ -22,6 +22,8 @@
  *     不带标签。Jev 没判过的句子(loose:还在判、或者原文改过标注对不上了)照切句的认法
  */
 
+import { LABEL_FORBIDDEN, LABEL_MAX } from '../generated/contracts';
+
 export interface VNLine {
   /** 说话人;旁白是 null */
   speaker: string | null;
@@ -185,20 +187,53 @@ function splitParagraph(
   return spans;
 }
 
+/** 只把英文字母变小写,长度不变 —— 标签正则也只有英文字母不分大小写(plugins/common.ts 的 tolerant) */
+const foldCase = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+
+/**
+ * 已经像个写完的空标签(<sprite>、<sprite:>)时,后面的字里出现这些,写的就是正文不是表情名了:
+ * 名字禁用的括号和换行(LABEL_FORBIDDEN),再加上引号和中文句读。比如裸的 <sprite> 后面直接接「台词」。
+ * < 不算:模型有时写成 <sprite>微笑</sprite>,标签正则把它整个当一个标签摘掉,写到 </spri 的时候还得藏着
+ */
+const NOT_IN_LABEL = new Set([...LABEL_FORBIDDEN.replace('<', ''), ...'“”『』"，、。！？']);
+
 /**
  * 流式输出时,正文末尾可能是写了一半的标签(比如「<spri」),这时它还匹配不上模板,
  * 会被当成正文闪一下再消失。所以末尾如果可能是标签的开头,先把它藏起来。
+ * 只藏真像标签的那一截。以前前缀后面不管跟什么都藏,裸的 <sprite> 后面那整句台词要等到换行才一下子冒出来
  */
 function trimPartialTag(text: string, prefix: string): string {
   // 去掉前缀末尾的冒号再比:模型可能写成全角冒号或者 >(见 tagRegExp 的放宽规则)
-  const core = prefix.replace(/[:：]\s*$/, '');
+  const core = foldCase(prefix.replace(/[:：]\s*$/, ''));
   if (!core) return text;
-  const from = Math.max(0, text.length - prefix.length - 40);
+  const withColon = core.length < prefix.length;
+  // 只往回看一个前缀加一个名字那么长:再往前开头的,后面已经写了超过 LABEL_MAX 个字,标签正则也认不出来了
+  const from = Math.max(0, text.length - prefix.length - LABEL_MAX);
   for (let i = from; i < text.length; i++) {
-    const tail = text.slice(i);
+    const tail = foldCase(text.slice(i));
     if (tail.includes('\n')) continue;
-    // 尾巴是前缀的开头(<spr),或者已经写完前缀、表情名还没写完(<sprite:开)
-    if (core.startsWith(tail) || tail.startsWith(core)) return text.slice(0, i);
+    // 尾巴是前缀的开头(<spr)
+    if (core.startsWith(tail)) return text.slice(0, i);
+    if (!tail.startsWith(core)) continue;
+    // 已经写完前缀:后面是冒号(还没写也算)和写了一半的表情名(<sprite:开)
+    let label = tail.slice(core.length);
+    let closed = false;
+    if (withColon) {
+      const colon = /^\s*(?:([:：>])\s*|$)/.exec(label);
+      if (!colon) continue; // <spriteX:不是这个标签
+      label = label.slice(colon[0].length);
+      // 冒号写成了 >(<sprite>),或者冒号后面紧跟着 >(<sprite:>):看着已经收尾了。
+      // 可标签正则会把 <sprite>微笑>、<sprite:>微笑> 整个当成一个标签摘掉,所以照样藏,但后面得像个名字才行。
+      // <sprite:> 的那个 > 先去掉再看,不然它自己就是个停止符,后面写什么都不藏,写到收尾的 > 又整截消失。
+      // 正经冒号后面不管:真实回复里有 <sprite:「微笑」>、<sprite:微笑，脸红> 这样写的
+      closed = colon[1] === '>';
+      if (label.startsWith('>')) {
+        closed = true;
+        label = label.slice(1);
+      }
+    }
+    if (closed && [...label].some((c) => NOT_IN_LABEL.has(c))) continue;
+    return text.slice(0, i);
   }
   return text;
 }

@@ -80,8 +80,14 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * 模板里的冒号放宽匹配:模型常把 <sprite:微笑> 写成 <sprite：微笑>(全角)、
  * <sprite: 微笑>(多空格),甚至 <sprite>微笑>(冒号写成了 >)。认不出来的标签会
  * 原样漏进对话框,所以这几种都当成同一个标签。
+ * 英文字母不分大小写(模型偶尔写成 <Sprite:微笑>)。没用 i 标志,而是把每个字母写成 [sS] 这样:
+ * 控制台、历史页、切句都是拿 source 配一个只带 g 的新正则用的,标志带不过去。
+ * 字母要在冒号之前换 —— 冒号换出来的 \s 里也有个 s
  */
-const tolerant = (part: string) => escapeRe(part).replace(/[:：]/g, '\\s*[:：>]\\s*');
+const tolerant = (part: string) =>
+  escapeRe(part)
+    .replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`)
+    .replace(/[:：]/g, '\\s*[:：>]\\s*');
 
 /**
  * 模板 → 匹配标签的正则(带 g 标志,每次调用都新建一个 —— 带 g 的正则有

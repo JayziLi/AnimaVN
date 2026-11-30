@@ -97,3 +97,77 @@ describe('no empty or punctuation-only lines', () => {
     expect(lines.every(([, text]) => String(text).trim() !== '」')).toBe(true);
   });
 });
+
+// 2026-11-18 流式压测:标签的大写写法漏进正文;裸的 <sprite> 让流式时后面整句藏到换行
+describe('标签的大小写', () => {
+  it('<Sprite:…>、<BG:…> 照样摘掉、照样生效', () => {
+    const r = parseReply('<BG:教室><Sprite:微笑>「早上好。」', opts);
+    expect(r.lines.map((l) => [l.speaker, l.text])).toEqual([['星绘', '「早上好。」']]);
+    expect(r.hits.map((h) => [h.kind, h.label, h.lineIndex])).toEqual([
+      ['sprite', '微笑', 0],
+      ['bg', '教室', 0],
+    ]);
+  });
+});
+
+describe('流式时只藏写了一半的标签', () => {
+  const streaming = { ...opts, streaming: true };
+  const shown = (raw: string) => parseReply(raw, streaming).lines.map((l) => l.text);
+
+  it('像是没写完的标签照样藏起来(大写的也藏)', () => {
+    for (const tail of ['<', '<spr', '<sprite', '<sprite ', '<sprite:', '<sprite：', '<sprite:开', '<sprite: 开心', '<sprite>', '<sprite>开心', '<Spri', '<SPRITE:开', '<bg:教', '<我']) {
+      expect(shown(`她笑了。${tail}`), tail).toEqual(['她笑了。']);
+    }
+  });
+
+  it('裸的 <sprite> 后面接的是台词:不藏,和写完以后的样子一样', () => {
+    for (const raw of ['<sprite>「早上', '<sprite>「早上好。」她说', '她笑了。<sprite>“早上', '<sprite>她笑了笑，', '<sprite:>「早上']) {
+      expect(parseReply(raw, streaming).lines, raw).toEqual(parseReply(raw, opts).lines);
+    }
+  });
+
+  it('前缀后面写了超过一个名字长度的字,就不是标签了', () => {
+    const raw = `她笑了。<sprite:${'开'.repeat(41)}`;
+    expect(shown(raw).join('')).toBe(parseReply(raw, opts).lines.map((l) => l.text).join(''));
+    expect(shown(`她笑了。<sprite:${'开'.repeat(40)}`)).toEqual(['她笑了。']);
+    // <sprite:> 的那个 > 被标签正则算进名字里,所以名字只剩 39 个字的位置
+    const closed = `她笑了。<sprite:>${'开'.repeat(40)}`;
+    expect(shown(closed).join('')).toBe(parseReply(closed, opts).lines.map((l) => l.text).join(''));
+    expect(shown(`她笑了。<sprite:>${'开'.repeat(39)}`)).toEqual(['她笑了。']);
+  });
+
+  it('正经冒号后面的名字里带引号、逗号的(真实回复里有),写完之前照样藏', () => {
+    for (const tail of ['<sprite:「微', '<sprite:「微笑」', '<sprite:微笑，脸', '<sprite：smile，blu']) {
+      expect(shown(`「早。」${tail}`), tail).toEqual(['「早。」']);
+    }
+  });
+
+  it('写成 <sprite>微笑</sprite> 的:收尾那半截没写完时也藏着', () => {
+    expect(parseReply('「早。」<sprite>微笑</sprite>', opts).lines.map((l) => l.text)).toEqual(['「早。」']);
+    for (const tail of ['<sprite>微笑<', '<sprite>微笑</', '<sprite>微笑</spri', '<sprite>微笑</sprite']) {
+      expect(shown(`「早。」${tail}`), tail).toEqual(['「早。」']);
+    }
+  });
+
+  it('写成 <sprite:>微笑> 的(冒号后面多了个 >):整段把它当一个标签摘掉,写完之前也一直藏着', () => {
+    expect(parseReply('她笑了。<sprite:>微笑>', opts).lines.map((l) => l.text)).toEqual(['她笑了。']);
+    for (const tail of ['<sprite:>', '<sprite:>微', '<sprite:>微笑', '<sprite :>微笑', '<sprite:> 微笑', '<Sprite：>微笑']) {
+      expect(shown(`她笑了。${tail}`), tail).toEqual(['她笑了。']);
+    }
+  });
+
+  it('一个字一个字写出来,露出来的字只往后长,不会先露出来再消失', () => {
+    for (const raw of ['她笑了。<sprite:>微笑>「早上好。」', '她笑了。<sprite>微笑>「早上好。」', '她笑了。<Sprite:微笑>「早上好。」']) {
+      const final = parseReply(raw, opts).lines.map((l) => l.text).join('\n');
+      for (let k = 1; k <= raw.length; k++) {
+        const now = shown(raw.slice(0, k)).join('\n');
+        expect(final.startsWith(now), `${raw} 写到第 ${k} 个字:${now}`).toBe(true);
+      }
+    }
+  });
+
+  it('写到别的地方去了(<spriteX、<spa)不算这个标签', () => {
+    expect(shown('她笑了。<spriteX')).toEqual(parseReply('她笑了。<spriteX', opts).lines.map((l) => l.text));
+    expect(shown('她笑了。<spa')).toEqual(parseReply('她笑了。<spa', opts).lines.map((l) => l.text));
+  });
+});

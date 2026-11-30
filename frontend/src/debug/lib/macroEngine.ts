@@ -864,12 +864,14 @@ export function evaluateMacros(
 /**
  * {{if}} 用:在一段原文的最外层找 {{else}},把它切成「是」「否」两支。
  * 嵌套的 {{if}}…{{/if}} 里的 else 不算。
+ * 这里认名字要区分大小写:酒馆(core-macros.js 的 splitOnTopLevelElse)只认全小写的 if / else,
+ * {{ELSE}} 不拆分支、当普通宏求成空,{{IF}} {{/IF}} 也不算进嵌套层数。别的地方宏名不分大小写,只有这儿例外
  */
 export function splitOnTopLevelElse(content: string): { then: string; otherwise?: string } {
   let depth = 0;
   for (const item of collectMacros(content)) {
     if (item.head.kind !== 'macro') continue;
-    const name = item.head.name.toLowerCase();
+    const name = item.head.name;
     if (name === 'if') {
       if (item.head.flags.closing) depth--;
       else if (item.head.args.length === 1) depth++;
