@@ -61,7 +61,8 @@ def test_bundle_has_the_whole_state_group_and_everything_bound(db, tmp_path):
     assert [c["key"] for c in m["cards"]] == [ids["main"], ids["state"]]
     for c in m["cards"]:
         card = _json(zf, c["file"])
-        assert card["spec"] == "chara_card_v3" and card["spec_version"] == "3.0"
+        # 种子卡是 V2,包里照原来的规格写(V3 的情况见 test_bundle_card_spec.py)
+        assert card["spec"] == "chara_card_v2" and card["spec_version"] == "2.0"
         assert card["data"]["name"] == "刻晴"
         assert card["data"]["character_book"]["entries"][0]["content"] == "她用剑"
         assert card["data"]["extensions"]["talkativeness"] == "0.5"

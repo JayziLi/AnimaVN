@@ -78,7 +78,7 @@ NOT_INCLUDED = ["人设", "对话记录", "你的 API key 和设置"]
 SHARE_OK = re.compile(r"可以?再分发|可以?分享|可以?转发|redistribut|CC0|CC[- ]BY|MIT|Apache", re.I)
 SHARE_NOT = re.compile(r"不可|不能|不许|禁止|勿|no[nt]?[- ]?redistribut|not? (?:be )?redistribut", re.I)
 VOICE_WARN = "只给自己用,别发给别人"
-# 卡 JSON 里 data 下的字段(CCv3;头像单独放 assets/,spec 写在外面)
+# 卡 JSON 里 data 下的字段(头像单独放 assets/,spec 写在外面,照卡原来的规格)
 CARD_FIELDS = (
     "name",
     "description",
@@ -711,7 +711,11 @@ def collect_card(
         data = {f: copy.deepcopy(getattr(card, f)) for f in CARD_FIELDS}
         ext = data["extensions"] if isinstance(data["extensions"], dict) else {}
         data["extensions"] = {**ext, "animavn": {"bundle": bundle_id, "card": card.id}}
-        body = {"spec": "chara_card_v3", "spec_version": "3.0", "data": data}
+        # spec 照卡原来的写,导回来(restore 读的就是这个 spec)V2 还是 V2、V3 还是 V3;以前一律写 V3,
+        # V2 的卡导一圈就变成了 V3。spec_version 跟着它:V3 配 3.0,其余配 2.0 —— 字段放在 data 里
+        # 本来就是 V2 的样子,V1 自己没有 spec_version,酒馆把 V1 包成 V2 时写的也是 2.0
+        spec = card.spec or "chara_card_v2"
+        body = {"spec": spec, "spec_version": "3.0" if spec == "chara_card_v3" else "2.0", "data": data}
         path = f"cards/{card.id}.json"
         out.jsons[path] = body
         card_bytes += len(_dumps(body))

@@ -63,11 +63,17 @@ export function cardToStored(
   };
 }
 
-/** 导出成酒馆能吃的 V2 卡 JSON。avatar 传进来才带上 —— JSON 本身不天然有图,
- *  这样纯 JSON 导出/再导入也能把头像带一圈,不用非得走 PNG。 */
+/** 导出成酒馆能吃的卡 JSON。avatar 传进来才带上 —— JSON 本身不天然有图,
+ *  这样纯 JSON 导出/再导入也能把头像带一圈,不用非得走 PNG。
+ *
+ *  spec 照卡原来的写(V2 的还是 V2、V3 的还是 V3),spec_version 跟着它:V3 配 3.0,
+ *  其余配 2.0 —— 我们写出来的都是 V2 那种「字段放在 data 里」的样子,V1 本身没有 spec_version,
+ *  酒馆把 V1 卡包成 V2 时写的也是 2.0。以前一律写 2.0,V3 卡导出来是「chara_card_v3 + 2.0」对不上 */
 export function cardToFileJson(card: TavernCard, avatar: string | null): string {
   const data = { ...cardToStored(card), avatar };
-  return JSON.stringify({ spec: card.spec || 'chara_card_v2', spec_version: '2.0', data }, null, 2);
+  const spec = card.spec || 'chara_card_v2';
+  const spec_version = spec === 'chara_card_v3' ? '3.0' : '2.0';
+  return JSON.stringify({ spec, spec_version, data }, null, 2);
 }
 
 /** 图片 File/Blob → data URL,这样头像能进 JSON 一起 POST(裁剪产出的是 Blob) */

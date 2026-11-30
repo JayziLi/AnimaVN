@@ -5,6 +5,11 @@
  *
  * 分开是有意的:后端原样存酒馆结构,所以预设能原封不动地进出;
  * 解析/规范化只发生在前端,和导入文件走同一条路。
+ *
+ * 我们不认识的键(TavernPreset.extra / PresetPrompt.extra)也要原封不动:
+ *   块上的 —— 写回块上(后端 prompts 列存的是任意对象,什么键都收)
+ *   根上的 —— 并进 params。params 本来装的就是「根上除了块、编排、格式以外的键」(采样参数、模型名),
+ *             导出时整个摊回根上,读库时也是摊开再走 parsePreset 重新分拣,所以不用改后端的表
  */
 
 import type { StoredPreset, StoredPresetPayload } from './api';
@@ -42,10 +47,12 @@ export function presetToStored(
   const prompt_order = preset.orderGroups.map((group, i) =>
     i === activeGroupIndex
       ? {
+          ...group.extra,
           character_id: group.characterId,
           order: order.map((o) => ({ identifier: o.identifier, enabled: o.enabled })),
         }
       : {
+          ...group.extra,
           character_id: group.characterId,
           order: group.order.map((o) => ({
             identifier: o.identifier,
@@ -56,7 +63,9 @@ export function presetToStored(
 
   return {
     name: preset.name,
+    // 原样带着的键放在前面:万一和认得的键撞名,以我们规范化过、可能被玩家改过的值为准
     prompts: preset.prompts.map((p) => ({
+      ...p.extra,
       identifier: p.identifier,
       name: p.name,
       role: p.role,
@@ -71,12 +80,14 @@ export function presetToStored(
     })),
     prompt_order,
     formats: { ...preset.formats },
-    params: { ...preset.params },
+    // 同理 params 在后:预算条改过的 openai_max_context 不会被原样带着的旧值盖回去
+    params: { ...preset.extra, ...preset.params },
     squash_system_messages: preset.squashSystemMessages,
   };
 }
 
-/** 导出成文件时用的形态 —— 摊平成酒馆预设 JSON 的样子 */
+/** 导出成文件时用的形态 —— 摊平成酒馆预设 JSON 的样子。
+ *  params 里连着原样带着的根键(extensions、assistant_prefill……),一起摊回根上 */
 export function presetToFileJson(payload: StoredPresetPayload): string {
   const { formats, params, ...rest } = payload;
   return JSON.stringify({ ...rest, ...formats, ...params }, null, 2);
