@@ -5,10 +5,11 @@ import pytest
 from app.llm.anthropic_provider import AnthropicProvider
 from app.llm.base import ChatMessage, LLMProvider
 from app.llm.errors import LLMError
+from app.llm.gemini_provider import GeminiProvider
 from app.llm.mock_provider import MockProvider
 from app.llm.openai_provider import OpenAICompatibleProvider
 from app.llm.registry import provider_for
-from app.llm.thinking import anthropic_params, openai_params
+from app.llm.thinking import anthropic_params, gemini_params, openai_params
 from app.models import ApiConnection
 
 
@@ -51,6 +52,22 @@ def test_registry_hands_the_connections_thinking_level_to_the_provider(monkeypat
 def test_anthropic_connection_requires_api_key():
     with pytest.raises(LLMError, match="^Connection '.*' has no API key$"):
         provider_for(connection("anthropic", api_key=None))
+
+
+def test_registry_selects_gemini_and_hands_it_the_thinking_level(monkeypatch):
+    monkeypatch.setattr("app.llm.gemini_provider.make_http_client", lambda: None)
+    conn = connection("gemini", api_key="secret")
+    conn.thinking = "high"
+
+    provider = provider_for(conn)
+
+    assert isinstance(provider, GeminiProvider)
+    assert provider._thinking_config == gemini_params("high")
+
+
+def test_gemini_connection_requires_api_key():
+    with pytest.raises(LLMError, match="^Connection '.*' has no API key$"):
+        provider_for(connection("gemini", api_key=None))
 
 
 def test_registry_rejects_unknown_api_type():

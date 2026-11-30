@@ -22,8 +22,15 @@ def _upstream_text(body: object) -> str | None:
 
     OpenAI 系是 {"error": {"message": ...}}(SDK 已剥掉外层 error),Anthropic 是
     {"type": "error", "error": {"message": ...}},有些中转站直接给 {"error": "..."} 或
-    {"message": "..."} / {"detail": "..."};不是 JSON 的就用纯文本(网页不要)。
+    {"message": "..."} / {"detail": "..."};Gemini 的 OpenAI 兼容接口在最外面再包一层数组
+    [{"error": {...}}];不是 JSON 的就用纯文本(网页不要)。
     """
+    if isinstance(body, list):
+        for item in body:
+            text = _upstream_text(item)
+            if text:
+                return text
+        return None
     if isinstance(body, dict):
         inner = body.get("error", body)
         if isinstance(inner, str):

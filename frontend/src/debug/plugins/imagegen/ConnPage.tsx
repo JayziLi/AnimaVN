@@ -234,7 +234,7 @@ function ConnCard({
   );
 }
 
-const API_TYPE_LABEL: Record<string, string> = { openai_compatible: 'OpenAI 兼容', anthropic: 'Anthropic', mock: 'Mock' };
+const API_TYPE_LABEL: Record<string, string> = { openai_compatible: 'OpenAI 兼容', anthropic: 'Anthropic', gemini: 'Gemini', mock: 'Mock' };
 
 /** 指导模型用哪条连接、哪个模型:和主模型窗口同一套(连接卡片 + 模型下拉 + 重新拉取),改的模型就是连接上存的那个 */
 function WriterRows({ store }: { store: ImageGenStore }) {

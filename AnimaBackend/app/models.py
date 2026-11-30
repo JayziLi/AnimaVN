@@ -23,7 +23,7 @@ class ApiConnection(Base):
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
     name: Mapped[str] = mapped_column(String(120))
-    api_type: Mapped[str] = mapped_column(String(32))  # "openai_compatible" | "anthropic" | "mock"
+    api_type: Mapped[str] = mapped_column(String(32))  # "openai_compatible" | "anthropic" | "gemini" | "mock"
     base_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     api_key: Mapped[str | None] = mapped_column(String(500), nullable=True)
     model: Mapped[str] = mapped_column(String(200), default="")

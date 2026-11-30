@@ -24,6 +24,7 @@ export const connIcon = (name: string) => name.replace(/[（(].*$/, '').trim().s
 const TYPE_NAME: Record<string, string> = {
   openai_compatible: 'OpenAI 兼容',
   anthropic: 'Anthropic',
+  gemini: 'Gemini',
   mock: 'Mock',
 };
 
@@ -49,7 +50,7 @@ export const NOTES = {
 
 export const TIPS = {
   think:
-    '默认 = 不传,跟服务走。关 = 不思考,直接写正文。想得越少,正文出得越快,剧情和格式可能粗糙一点。DeepSeek、Kimi 都认;GLM-5.3 关不掉思考,只能选低 / 高 / 最大;中转站多半不认,报错就改回默认。',
+    '默认 = 不传,跟服务走。关 = 不思考,直接写正文。想得越少,正文出得越快,剧情和格式可能粗糙一点。DeepSeek、Kimi 都认;GLM-5.3 关不掉思考,只能选低 / 高 / 最大;中转站多半不认,报错就改回默认。Gemini 类型的 低 / 高 / 最大 是它的 low / medium / high,pro 系关不掉思考。',
   stream: '边生成边显示,思维链单独渲染。有些中转站不吃 stream=true,报错就关掉它。',
   key: '密钥已保存在后端,不会回传明文;留空则继续使用。',
   jev: 'Jev 是给立绘、背景、BGM、CG 标标签的判断模型,key 和地址在插件页「Jev 标注」里填。标的结果另存,不改模型原文。',
@@ -61,6 +62,7 @@ export const TIPS = {
 export const BASE_URL_HINTS: Record<ApiType, string> = {
   openai_compatible: 'https://api.openai.com/v1 · OpenRouter / Ollama 等兼容地址',
   anthropic: '留空使用官方 API',
+  gemini: '留空使用官方 API · 中转站填到 /v1beta',
   mock: '无需填写',
 };
 

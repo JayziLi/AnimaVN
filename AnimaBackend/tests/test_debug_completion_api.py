@@ -2,6 +2,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 
+import httpx
 from fastapi.testclient import TestClient
 
 from app.llm.base import ChatMessage, LLMProvider, StreamChunk
@@ -410,3 +411,37 @@ def test_关了流式时正文后面才出现的think字样不动(client: TestCl
     assert out["raw"] == "她在纸上写了 <think> 两个字</think>。"
     assert out["reasoning"] is None
     assert out["reasoning_type"] is None
+
+
+# ---- Gemini 流开始以后上游报错 ----
+
+
+def test_Gemini流写到一半上游报过载_玩家看到原话而不是悄悄断在半截(
+    client: TestClient, make_connection, monkeypatch
+):
+    body = (
+        'data: {"candidates":[{"content":{"role":"model","parts":[{"text":"前辈，"}]}}]}\r\n\r\n'
+        'data: {"error":{"code":503,"message":"The model is overloaded. Please try again later.","status":"UNAVAILABLE"}}\r\n\r\n'
+    )
+    transport_client = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda _request: httpx.Response(
+                200, headers={"content-type": "text/event-stream"}, content=body.encode()
+            )
+        )
+    )
+    monkeypatch.setattr("app.llm.gemini_provider.make_http_client", lambda: transport_client)
+    connection = make_connection(
+        api_type="gemini", api_key="key", model="m", base_url="https://relay.test/v1beta"
+    )
+
+    response = client.post(
+        "/api/debug/stream",
+        json={"connection_id": connection["id"], "messages": [{"role": "user", "content": "开始"}]},
+    )
+
+    assert response.status_code == 200
+    events = parse_sse(response.text)
+    assert [event for event, _ in events] == ["meta", "delta", "error"]
+    assert events[1][1] == {"text": "前辈，"}
+    assert events[2][1]["message"].startswith("503 Service Unavailable: The model is overloaded")

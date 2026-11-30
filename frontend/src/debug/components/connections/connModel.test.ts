@@ -16,6 +16,7 @@ describe('connSub', () => {
   it('类型 · 模型名,没设模型写「未设模型」', () => {
     expect(connSub({ api_type: 'openai_compatible', model: 'deepseek-v4-pro' })).toBe('OpenAI 兼容 · deepseek-v4-pro');
     expect(connSub({ api_type: 'anthropic', model: '' })).toBe('Anthropic · 未设模型');
+    expect(connSub({ api_type: 'gemini', model: 'gemini-4-carbon' })).toBe('Gemini · gemini-4-carbon');
     expect(connSub({ api_type: 'mock', model: 'mock' })).toBe('Mock · mock');
     expect(connSub({ api_type: 'x', model: 'm' })).toBe('x · m');
   });

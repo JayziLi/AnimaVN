@@ -237,6 +237,7 @@ export function ConnectionsGame(p: ConnGameProps) {
             >
               <option value="openai_compatible">OpenAI 兼容</option>
               <option value="anthropic">Anthropic</option>
+              <option value="gemini">Gemini</option>
               <option value="mock">Mock(本地测试)</option>
             </select>
           </Field>

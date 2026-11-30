@@ -24,6 +24,8 @@ DeepSeek（`deepseek-v4-pro`）每条回复要先思考很久，视觉小说里�
 | 关 | `thinking: {"type": "disabled"}` | `thinking: {"type": "disabled"}` |
 | 低 / 高 / 最大 | `reasoning_effort: low / high / max` | `output_config: {"effort": low / high / max}` |
 
+Gemini 原生协议（第三种接口类型）的翻译见 [2026-11-10-gemini-api-type.md](2026-11-10-gemini-api-type.md)。
+
 - OpenAI 格式只传 `reasoning_effort`、不带 `thinking.type = enabled`：DeepSeek 只传它时思考照样开着；OpenAI 官方不认 `thinking`，多带会报错。
 - `thinking`、`output_config` 放在 SDK 的 `extra_body` 里；流式和非流式（包括连接页的「发送测试消息」）都带。
 

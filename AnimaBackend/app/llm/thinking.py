@@ -8,6 +8,8 @@ Kimi K3、GLM-5.3 都认(2026-09-26 实测 DeepSeek 官方和 Kimi Code;GLM 套�
 不按地址猜哪家支持什么:同一家的不同型号也不一样 —— GLM-5.3 关不掉思考,
 Kimi K3 关掉后换成 K2.8 Preview 回答。服务不认时会报错,错误原样给人看,改回「默认」就好。
 设计见 docs/superpowers/specs/2026-09-26-connection-thinking-design.md
+Gemini 原生协议另有一套写法(thinkingConfig),见 gemini_params 和
+docs/superpowers/specs/2026-11-10-gemini-api-type.md
 """
 
 from typing import Any, Literal
@@ -34,3 +36,15 @@ def anthropic_params(level: str | None) -> dict[str, Any]:
     if level == "off":
         return {"extra_body": {"thinking": {"type": "disabled"}}}
     return {"extra_body": {"output_config": {"effort": level}}}
+
+
+def gemini_params(level: str | None) -> dict[str, Any]:
+    """generationConfig.thinkingConfig 的内容。除了「关」每次都要思考摘要(includeThoughts)。
+    「高」对 medium:实测 high 一道难题想了 6 分钟,视觉小说里没法用;
+    关 = thinkingBudget 0(pro 系关不掉,上游会回 400,原样显示)。"""
+    if level is None:
+        return {"includeThoughts": True}
+    if level == "off":
+        return {"thinkingBudget": 0}
+    gemini_level = {"low": "low", "high": "medium", "max": "high"}[level]
+    return {"includeThoughts": True, "thinkingLevel": gemini_level}

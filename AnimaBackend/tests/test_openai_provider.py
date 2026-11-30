@@ -399,6 +399,27 @@ def test_status_error_accepts_string_error_field(monkeypatch):
     assert msg == "402 Payment Required: Insufficient Balance"
 
 
+def test_status_error_unwraps_a_list_body(monkeypatch):
+    # Gemini 的 OpenAI 兼容接口把错误包在一个数组里(2026-11-10 实测原文)
+    msg = _status_error(
+        monkeypatch,
+        httpx.Response(
+            400,
+            headers={"x-should-retry": "false"},
+            json=[
+                {
+                    "error": {
+                        "code": 400,
+                        "message": 'Invalid JSON payload received. Unknown name "thinking": Cannot find field.',
+                        "status": "INVALID_ARGUMENT",
+                    }
+                }
+            ],
+        ),
+    )
+    assert msg == '400 Bad Request: Invalid JSON payload received. Unknown name "thinking": Cannot find field.'
+
+
 def test_timeout_and_connect_errors_are_plain_facts(monkeypatch):
     def failing(exc):
         async def handler(request: httpx.Request) -> httpx.Response:

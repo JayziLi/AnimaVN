@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.llm.thinking import ThinkingLevel
 
-ApiType = Literal["openai_compatible", "anthropic", "mock"]
+ApiType = Literal["openai_compatible", "anthropic", "gemini", "mock"]
 
 
 class PersonaCreate(BaseModel):

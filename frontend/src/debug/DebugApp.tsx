@@ -2356,7 +2356,7 @@ export default function DebugApp() {
       .catch((e: unknown) => notify('error', `保存失败: ${e instanceof Error ? e.message : String(e)}`))
       .finally(refreshConnections);
   };
-  const API_TYPE_LABEL: Record<string, string> = { openai_compatible: 'OpenAI 兼容', anthropic: 'Anthropic', mock: 'Mock' };
+  const API_TYPE_LABEL: Record<string, string> = { openai_compatible: 'OpenAI 兼容', anthropic: 'Anthropic', gemini: 'Gemini', mock: 'Mock' };
   const modelQuick: ModelQuick = {
     connections: connections.map((c) => ({
       id: c.id,

@@ -162,7 +162,7 @@ function uploadImport(
   });
 }
 
-export type ApiType = 'openai_compatible' | 'anthropic' | 'mock';
+export type ApiType = 'openai_compatible' | 'anthropic' | 'gemini' | 'mock';
 
 /** 思考深浅:null = 不传,跟服务默认。怎么翻译成请求参数见后端 app/llm/thinking.py */
 export type ThinkingLevel = 'off' | 'low' | 'high' | 'max';
