@@ -41,7 +41,7 @@ import './library/libraryPaperScene.css';
 import './library/libraryPaperJobs.css';
 import type { CardBindingWriter } from './library/libraryApi';
 import type { LibraryKind, LibraryRoute } from './library/libraryModel';
-import { bindRemove } from './studio/slots/voiceSlotModel';
+import { bindRemove, bindRemoveAll } from './studio/slots/voiceSlotModel';
 import './components/connections/connectionsGame.css';
 import type { PluginFocus, PluginKey } from './components/PluginsDrawer';
 import './components/drawer/drawerGame.css';
@@ -1339,7 +1339,10 @@ export default function DebugApp() {
       setCardSaveState('idle');
       // 这张卡绑了人设就换过去(没绑换回默认人设),{{user}} 在开场白里一开始就对;
       // 绑了预设也换过去 —— 要在开新对话之前,新对话记的就是它。两句合成一条提示
-      const said = [await applyBoundPersona(row.id), applyBoundPreset(row.id)].filter(
+      const personaSaid = await applyBoundPersona(row.id);
+      // 等人设的时候又点了别的卡:这次作废,这张卡绑的预设不换、提示也不弹(人设由后点的那次排队换)
+      if (seq !== cardSeq.current) return;
+      const said = [personaSaid, applyBoundPreset(row.id)].filter(
         (s): s is NonNullable<Said> => s !== null,
       );
       if (said.length > 0) {
@@ -2384,9 +2387,9 @@ export default function DebugApp() {
    * 判错的后果是本该循环的开场白真的去调了一次 API。ref 在每次提交后同步,
    * 读到的永远是最新的已提交状态。
    */
-  const latest = useRef({ entries, tainted, sending });
+  const latest = useRef({ entries, tainted, sending, chatLoading });
   useEffect(() => {
-    latest.current = { entries, tainted, sending };
+    latest.current = { entries, tainted, sending, chatLoading };
   });
 
   /**
@@ -2763,11 +2766,15 @@ export default function DebugApp() {
     targetId: string,
     prev: string,
     write: (snap: JevSnapshot) => void,
+    /** 这条回复之前的条目;不给就按已提交的列表算 */
+    given?: readonly ChatEntry[],
   ): JevRun | null => {
     if (!jevOn) return null;
     void debugApi.annotateWarmup().catch(() => {});
-    // 回复开始时的场景、表情:按这条之前的条目算(重新生成时不算被换掉的那个分支)
-    const before = latest.current.entries.filter((e) => e.id !== targetId);
+    // 回复开始时的场景、表情:按这条之前的条目算(重新生成时不算被换掉的那个分支)。
+    // latest 要等提交后才换:插话截断、翻回历史分出新对话以后马上就生成,那时它还是截断前 / 原对话的整份,
+    // 这两条路自己把真正的前文传进来
+    const before = given ?? latest.current.entries.filter((e) => e.id !== targetId);
     return makeJevRun(before, prev, write, targetId);
   };
 
@@ -2798,11 +2805,16 @@ export default function DebugApp() {
     rollback: () => void,
     /** 玩家上一句(Jev 判断时的上下文) */
     prev: string,
+    /**
+     * before:这条回复之前的条目,Jev 拿它算开头的场景、表情和上一条回复(不给就读已提交的列表);
+     * chat:这一轮的局部变量写进哪条对话(不给就是现在这条)。刚换过列表 / 对话就生成的(sendAfter)要给
+     */
+    opts: { before?: readonly ChatEntry[]; chat?: string | null } = {},
   ) => {
     setError(null);
     setSending(true);
     // 这一轮的宏已经求过值了,它们写下的变量从现在起算数 —— 请求成不成功都一样,和酒馆一致
-    commitVariables(snapshot.variables);
+    commitVariables(snapshot.variables, opts.chat);
     let finish: () => void = () => {};
     inflightRef.current = new Promise<void>((resolve) => {
       finish = resolve;
@@ -2838,6 +2850,7 @@ export default function DebugApp() {
         // 语音要等的第一句;批量那边判完了、只剩 CG 在判时是「不用等」(两条队列时)
         jevVoicePending: voicePendingFrom ?? (pendingFrom === null ? undefined : Number.MAX_SAFE_INTEGER),
       })),
+      opts.before,
     );
     controller.signal.addEventListener('abort', () => jev?.abort());
     // 一开始就记上「这个分支是 Jev 标的」:切句从第一句起就按严格规则认说话人
@@ -3009,8 +3022,9 @@ export default function DebugApp() {
     const base = await loadChat(created.id);
     if (!base || base.length === 0) return;
     notify('ok', `已分出新的故事线「${created.name}」· 原来的进度留在存档「${origin}」`);
-    // 分支复制出来的消息换了新 id:那条回复就是新对话的最后一条
-    await sendAfter(base, text, base[base.length - 1].id, keep);
+    // 分支复制出来的消息换了新 id:那条回复就是新对话的最后一条。
+    // 这一轮宏改的变量要写进新对话:这里的 chatId 还是开口那次渲染的,是原来那个存档
+    await sendAfter(base, text, base[base.length - 1].id, keep, created.id);
   };
 
   /** 插话截断出的新分支:原文截到 keep,Jev 的标注只留截下来的那几句 */
@@ -3026,6 +3040,8 @@ export default function DebugApp() {
     text: string,
     entryId: string | null,
     keep: string | null,
+    /** 这一轮的变量写进哪条对话;不给就是现在这条(见 branchFromHistory) */
+    chat?: string,
   ) => {
     let base = from;
     const idx = entryId ? base.findIndex((e) => e.id === entryId) : -1;
@@ -3048,13 +3064,16 @@ export default function DebugApp() {
     const snapshot = buildSnapshot([...base.map(turnOf), { role: 'user' as const, content: text }]);
     if (!snapshot) return;
     const pending = makePendingEntry(snapshot);
-    setEntries([...base, makeUserEntry(text), pending]);
+    const userEntry = makeUserEntry(text);
+    setEntries([...base, userEntry, pending]);
     setTainted(true);
     await runGeneration(
       pending.id,
       snapshot,
       () => setEntries((prev) => prev.filter((e) => e.id !== pending.id)),
       text,
+      // Jev 的前文就是上面放进列表的这份(截断过的 / 新对话的),不等 latest 提交
+      { before: [...base, userEntry], chat },
     );
   };
 
@@ -3120,7 +3139,8 @@ export default function DebugApp() {
   const modelOverride = useRef<string | null>(null);
   /** 报错纸卡上的「换模型」:改当前连接的模型(和菜单「模型」页、顶栏下拉是同一个值),马上重新生成 */
   const retryWithModel = (model: string) => {
-    if (latest.current.sending) return;
+    // 对话还在读时 regenerateLast 不跑:这里也先别改模型、别留 modelOverride(不然留给了下一次生成)
+    if (latest.current.sending || latest.current.chatLoading) return;
     pickModel(model);
     modelOverride.current = model;
     regenerateLast();
@@ -3128,7 +3148,8 @@ export default function DebugApp() {
 
   const regenerateLast = () => {
     const now = latest.current;
-    if (now.sending) return;
+    // 对话还在读:entries 还是旧对话的,生成到旧对话上,读完就被换掉(钱白花)。和发送一样先不让
+    if (now.sending || now.chatLoading) return;
     const last = now.entries[now.entries.length - 1];
     if (!last) return;
     if (last.role === 'assistant') void regenerate(last);
@@ -3138,11 +3159,15 @@ export default function DebugApp() {
   // ---- 编辑 / 删除 / 滑动 ----
 
   const editMessage = (id: string, text: string) => {
+    // 正在写的那条不让改:改的是「当前分支」,也就是正在生成的那一版(界面上编辑框已经收起,这里兜底)
+    if (latest.current.entries.find((e) => e.id === id)?.streaming) return;
     setEntries((prev) => prev.map((e) => (e.id === id ? setSwipeText(e, text) : e)));
     setTainted(true);
   };
 
   const deleteAt = (id: string, scope: 'message' | 'swipe') => {
+    // 正在写的那条不让删:删掉以后流式还按下标往里写,会盖掉原来那一版
+    if (latest.current.entries.find((e) => e.id === id)?.streaming) return;
     setEntries((prev) =>
       scope === 'message'
         ? prev.filter((e) => e.id !== id)
@@ -3153,7 +3178,7 @@ export default function DebugApp() {
 
   const swipe = (id: string, dir: 'left' | 'right') => {
     const now = latest.current;
-    if (now.sending) return; // 正在生成时不接受滑动
+    if (now.sending || now.chatLoading) return; // 正在生成、对话还在读时不接受滑动
 
     const index = now.entries.findIndex((e) => e.id === id);
     const entry = now.entries[index];
@@ -3484,7 +3509,16 @@ export default function DebugApp() {
       const restored = current ? list.find((c) => c.id === current && result.restore_cards.some((r) => r.id === c.id)) : undefined;
       if (restored) setCard(cardFromStored(restored));
       const t = syncTargets.current;
-      await Promise.all([t.spritePacks.reload(), t.scenePlugin.reloadCard()]);
+      // 撤销删了这次新建的声音:后端连绑定一起删了,当前卡绑着的话 hook 手上的绑定也一次去掉(bind 完会刷新声音列表),
+      // 不然游戏每句都拿已删的声音去念、报「声音不存在」,换音色时带着死 id 还会「绑定声音失败」。
+      // 后端回的撤销结果里有 voices(lib/api 的 ImportUndoPreview 还没写这一栏;旧后端没有当没删)
+      const gone = ((result as ImportUndoPreview & { voices?: { id: string }[] }).voices ?? []).map((v) => v.id);
+      const voices = bindRemoveAll(t.voicePlugin.binding, gone);
+      await Promise.all([
+        t.spritePacks.reload(),
+        t.scenePlugin.reloadCard(),
+        voices !== t.voicePlugin.binding ? t.voicePlugin.bind(voices) : undefined,
+      ]);
     } catch (e) {
       notify('error', `撤销以后重读角色卡失败: ${e instanceof Error ? e.message : String(e)}`);
     }

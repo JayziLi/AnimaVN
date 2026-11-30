@@ -7,6 +7,7 @@ import {
   coverOf,
   freeEmotions,
   generatedBoundCount,
+  giveCgPack,
   groupCgs,
   importedCgPackIds,
   orderCgs,
@@ -70,6 +71,27 @@ describe('importedCgPackIds', () => {
     expect(replaceImportedCgPack([], packs, 'a')).toEqual(['a']);
     // 选的包本身不会在后面重复
     expect(replaceImportedCgPack(['ai'], packs, 'ai')).toEqual(['ai']);
+  });
+});
+
+describe('giveCgPack:菜单素材页 / 手机 / 插件页「给她用」一个 CG 包', () => {
+  // 素材库列表里的 generated 可能是 null(旧后端),当导入的
+  const packs = [
+    { id: 'A', generated: false },
+    { id: 'B', generated: null },
+    { id: 'G', generated: true },
+  ];
+
+  it('换一个导入的包:原来导入的换掉,生图收藏的 AI 包留着', () => {
+    expect(giveCgPack(['A', 'G'], packs, 'B')).toEqual(['B', 'G']);
+    expect(giveCgPack(['G'], packs, 'A')).toEqual(['A', 'G']);
+    expect(giveCgPack([], packs, 'A')).toEqual(['A']);
+  });
+
+  it('给的是 AI 包:接回去,导入的包也不拿掉;选的排第一', () => {
+    expect(giveCgPack(['A'], packs, 'G')).toEqual(['G', 'A']);
+    // 已经绑着:不重复,挪到第一
+    expect(giveCgPack(['A', 'G'], packs, 'G')).toEqual(['G', 'A']);
   });
 });
 

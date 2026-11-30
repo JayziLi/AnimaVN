@@ -1,6 +1,7 @@
 /**
  * 插件抽屉「看哪张卡」(第 2 步 D3):按卡单独去读这张卡的立绘、场景包、CG 包、声音和按卡设置,
- * 不切换调试台当前的卡。cardId 变了就重读;同一张卡 30 秒内重开抽屉不重读(reload 强制)。
+ * 不切换调试台当前的卡。cardId 变了就重读;同一张卡 30 秒内重开抽屉不重读(reload 强制;
+ * 看的是当前卡时素材签名 stamp 变了也重读)。
  * 读法照 lib/api.ts 已有的接口;旧后端没有的(CG 包、按卡设置)当没有。
  */
 
@@ -15,8 +16,20 @@ import { cardFacts, type CardViewRaw, type DrawerCardFacts } from './cardView';
 type Loaded = Omit<CardViewRaw, 'profiles' | 'card' | 'spritePacks'> & { spritePacks: SpritePack[] };
 
 const FRESH_MS = 30_000;
-/** 这一页打开期间按卡记着读过的;抽屉关了再开、在几张卡之间来回看都不重读 */
-const cache = new Map<string, { at: number; data: Loaded }>();
+/**
+ * 这一页打开期间按卡记着读过的;抽屉关了再开、在几张卡之间来回看都不重读。
+ * stamp = 读的时候调试台这张卡的素材签名(看的是当前卡才有)
+ */
+const cache = new Map<string, { at: number; data: Loaded; stamp?: string }>();
+
+/**
+ * 缓存还能不能用:30 秒内,而且(看的是当前卡时)素材签名和读的时候一样。
+ * 插件页关着的时候在素材页 / 卡编辑器给她换了包、换了音色,重开插件页签名就对不上,要重读 ——
+ * 不然页头、立绘包下拉、预览还是旧包,认词记录也记到旧包名下。stamp 不传(看的是别的卡)只看时间
+ */
+function cacheFresh(hit: { at: number; stamp?: string } | undefined, now: number, stamp?: string): boolean {
+  return !!hit && now - hit.at < FRESH_MS && (stamp === undefined || hit.stamp === stamp);
+}
 
 async function load(cardId: string): Promise<Loaded> {
   const [packs, sprites, spritePacks, sceneParts, scenePacks, cgPackIds, cgPacks, voices, prefs] = await Promise.all([
@@ -70,7 +83,15 @@ export interface CardView {
   reload: () => void;
 }
 
-export function useCardView(card: { id: string; name: string } | null, profiles: readonly VoiceProfile[]): CardView {
+/**
+ * stamp:看的是调试台当前卡时传它这边的素材签名(立绘包、场景包、CG 包、主声音……拼成的一串),
+ * 签名一变就重读(插件页开着时变的、关着时变了再打开的都算);看别的卡不传
+ */
+export function useCardView(
+  card: { id: string; name: string } | null,
+  profiles: readonly VoiceProfile[],
+  stamp?: string,
+): CardView {
   const cardId = card?.id ?? null;
   const [state, setState] = useState<{ cardId: string; data: Loaded } | null>(() => {
     const hit = cardId ? cache.get(cardId) : undefined;
@@ -82,14 +103,14 @@ export function useCardView(card: { id: string; name: string } | null, profiles:
   useEffect(() => {
     if (!cardId) return;
     const hit = cache.get(cardId);
-    if (hit && Date.now() - hit.at < FRESH_MS) {
+    if (hit && cacheFresh(hit, Date.now(), stamp)) {
       setState({ cardId, data: hit.data });
       return;
     }
     let live = true;
     load(cardId)
       .then((data) => {
-        cache.set(cardId, { at: Date.now(), data });
+        cache.set(cardId, { at: Date.now(), data, stamp });
         if (live) {
           setState({ cardId, data });
           setError(null);
@@ -101,7 +122,7 @@ export function useCardView(card: { id: string; name: string } | null, profiles:
     return () => {
       live = false;
     };
-  }, [cardId, tick]);
+  }, [cardId, tick, stamp]);
 
   const reload = useCallback(() => {
     if (cardId) cache.delete(cardId);

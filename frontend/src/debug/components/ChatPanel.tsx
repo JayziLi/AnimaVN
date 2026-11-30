@@ -229,6 +229,7 @@ function MessageRow({
   avatar,
   tainted,
   sending,
+  loading,
   dimmed,
   quotes,
   macros,
@@ -255,6 +256,8 @@ function MessageRow({
   quotes: boolean;
   macros: MacroContext;
   sending: boolean;
+  /** 正在读别的对话:屏上还是旧消息,翻分支 / 重新生成都会落到旧对话上 */
+  loading: boolean;
   /** 不进提示词的历史 —— 线上方,降透明度 */
   onEdit: (id: string, text: string) => void;
   onDelete: (id: string, scope: 'message' | 'swipe') => void;
@@ -268,7 +271,8 @@ function MessageRow({
   renderBody?: (entry: ChatEntry) => ReactNode | null;
   tagKinds?: readonly TagKind[];
 }) {
-  const [editing, setEditing] = useState(false);
+  /** 编辑框开着时记着开始编辑那一刻:停在第几个分支、一共几个、那一版的字。没在编辑是 false */
+  const [editing, setEditing] = useState<false | { index: number; count: number; text: string }>(false);
   /** Jev 标过的回复:看模型写的原文,而不是合并了 Jev 标注的 */
   const [showOriginal, setShowOriginal] = useState(false);
   const [draft, setDraft] = useState('');
@@ -302,6 +306,18 @@ function MessageRow({
   const jevMarks = view && !displayText && !original && expanded === view.text ? view.marks : [];
   const jevNames = jevKinds.map((k) => kindName(k)).join('、');
   const streaming = Boolean(entry.streaming);
+  // 编辑框开着时这条开始重新生成了:收起来(没确认的草稿丢掉,和按 Esc 一样)。草稿是旧分支的字,
+  // 留着的话点 ✓ 会盖掉刚生成的新分支,点删除删的是正在写的那一版。和编辑按钮流式时不出、
+  // 视觉小说历史「还在生成,写完才能改」是同一个规矩。在渲染时收而不是等 effect,免得带着旧草稿多画一帧。
+  // 不在流式也一样要收:编辑框开着时点了「视觉小说」,三栏冻住(Frozen),这一行不跟着画,
+  // 在游戏里重来 / 翻版本 / 删分支 / 改字,退出游戏这一次才画到 —— 这时已经写完了,只能比开始编辑时记下的位置和字
+  const moved =
+    editing !== false &&
+    (editing.index !== entry.swipeIndex || editing.count !== entry.swipes.length || editing.text !== text);
+  if ((streaming || moved) && (editing || armed)) {
+    setEditing(false);
+    setArmed(false);
+  }
   const behavior = overswipeOf(entry, index, total, tainted);
   const many = entry.swipes.length > 1;
   // behavior 为 none 就是「这条不可滑」(不是最后一条,或者是用户消息)——
@@ -319,8 +335,8 @@ function MessageRow({
 
   // 手机上横滑翻分支 —— 和 ‹ › 两颗按钮走同一个 onSwipe,越界重生成之类的
   // 边界规则全在 DebugApp.swipe() 里,这里只负责把手势翻译成方向。
-  // 条件跟 showSwipes 一致:编辑中、流式中、非末尾消息都不接手势
-  const swipeable = showSwipes && !sending;
+  // 条件跟 showSwipes 一致:编辑中、流式中、非末尾消息都不接手势;对话还在读时也不接
+  const swipeable = showSwipes && !sending && !loading;
   const swipeGesture = useSwipeGesture({
     enabled: swipeable,
     onLeft: () => onSwipe(entry.id, 'right'),
@@ -330,7 +346,7 @@ function MessageRow({
   const startEdit = () => {
     setDraft(text);
     setArmed(false);
-    setEditing(true);
+    setEditing({ index: entry.swipeIndex, count: entry.swipes.length, text });
   };
 
   const commit = () => {
@@ -498,7 +514,7 @@ function MessageRow({
             <button
               className="swipe-btn"
               onClick={() => onSwipe(entry.id, 'left')}
-              disabled={sending}
+              disabled={sending || loading}
               title="上一个分支"
             >
               ‹
@@ -512,7 +528,8 @@ function MessageRow({
           <button
             className={`swipe-btn${behavior === 'regenerate' && entry.swipeIndex === entry.swipes.length - 1 ? ' generates' : ''}`}
             onClick={() => onSwipe(entry.id, 'right')}
-            disabled={sending}
+            // 读对话时 › 在最后一个分支上会真生成,生成到旧对话上、读完就被换掉;‹ 一起挡
+            disabled={sending || loading}
             title={
               entry.swipeIndex < entry.swipes.length - 1
                 ? '下一个分支'
@@ -824,6 +841,7 @@ export function ChatPanel({
                 avatar={entry.role === 'user' ? userAvatar : (charAvatar ?? DEFAULT_AVATAR)}
                 tainted={tainted}
                 sending={sending}
+                loading={loading}
                 dimmed={firstKept !== null && i < firstKept}
                 quotes={settings.highlightQuotes}
                 macros={macros}
@@ -881,7 +899,8 @@ export function ChatPanel({
               <button
                 className="btn small"
                 onClick={onRegenerate}
-                disabled={sending || !ready}
+                // 对话还在读:和发送一样先不让点,不然重新生成的是旧对话的最后一条,读完结果就被换掉(钱白花)
+                disabled={sending || !ready || loading}
                 title={
                   awaitingReply
                     ? '生成回复 —— 最后一条是你发的,这里把缺掉的回复补上'

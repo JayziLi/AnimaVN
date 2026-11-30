@@ -18,7 +18,10 @@ export type LibraryKind = 'sprite' | 'voice' | 'bg' | 'bgm' | 'cg';
 /** 顶栏页签:五类素材 + 导入记录 */
 export type LibraryTab = LibraryKind | 'jobs';
 
-/** 素材管理页开在哪:哪个页签、选中哪个包(null = 列表里排第一的) */
+/**
+ * 素材管理页开在哪:哪个页签、选中哪个包。null = 没在左栏点过:先显示列表里排第一的,之后后台重读让列表重排
+ * 也接着显示它,玩家自己改搜索 / 筛选 / 排序才换成新列表排第一的(见 pickSelected)
+ */
 export interface LibraryRoute {
   tab: LibraryTab;
   id: string | null;
@@ -182,6 +185,22 @@ export function filterItems(
         it.card_ids.some((id) => has(opts.cardNames?.get(id))) ||
         (opts.labels?.get(it.id) ?? []).some(has)),
   );
+}
+
+/**
+ * 中间显示哪个包:路由里点过的(在全部里找,被筛选掉了也是它)→ 上次显示的那个(remembered)→ 筛完排好的第一个。
+ * 没点过左栏(路由 id 是 null)时,列表一重排(删了差分变小、改了名、绑了卡被「未绑定」筛掉)也接着显示原来那个,
+ * 不能自己跳到另一个包 —— 编辑器跟着换掉,接着点「删除差分」就删到别的包里了。上次显示的删掉了才回到第一个。
+ * 玩家自己改搜索 / 筛选 / 排序时,AssetLibrary 先把 remembered 清掉,中间照旧换成新列表排第一的
+ */
+export function pickSelected(
+  routeId: string | null,
+  remembered: string | undefined,
+  all: readonly LibraryItem[] | null,
+  visible: readonly LibraryItem[],
+): LibraryItem | null {
+  const find = (id: string | null | undefined) => (id ? all?.find((i) => i.id === id) : undefined);
+  return find(routeId) ?? find(remembered) ?? visible[0] ?? null;
 }
 
 export interface FilterChip {

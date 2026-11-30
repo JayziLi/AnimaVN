@@ -1058,7 +1058,8 @@ function CommitInput({
   );
 }
 
-function EmotionInspector({
+// 导出只给测试用(deleteBtnKey.test.tsx)
+export function EmotionInspector({
   profile,
   connection,
   isIndex,
@@ -1160,7 +1161,8 @@ function EmotionInspector({
             {warm?.text ?? '服务重启后用'}
           </span>
           <span className="st-flex" />
-          {e && <ArmedBtn small label="删除此情绪" onConfirm={() => onDelete(e)} />}
+          {/* 跟着情绪换 key:Safari 点按钮不给焦点、onBlur 不触发,不换的话按过一下再改选别的一行,「再点一下」还留着 */}
+          {e && <ArmedBtn key={e.id} small label="删除此情绪" onConfirm={() => onDelete(e)} />}
         </>
       }
     >

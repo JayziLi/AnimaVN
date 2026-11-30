@@ -368,7 +368,15 @@ export function PhoneAssets({ card, bindings, onChanged, notify, sceneSrc }: Pho
     if (busy) return;
     setBusy(true);
     try {
-      await giveTo(bindings, kind, card.id, pack?.id ?? null, () => debugApi.getCardScenePacks(card.id));
+      await giveTo(
+        bindings,
+        kind,
+        card.id,
+        pack?.id ?? null,
+        () => debugApi.getCardScenePacks(card.id),
+        () => debugApi.getCardCgPacks(card.id),
+        lists.cg ?? [],
+      );
       forgetCardBackgrounds([card.id]);
       await load(kind);
       onChanged(kind);

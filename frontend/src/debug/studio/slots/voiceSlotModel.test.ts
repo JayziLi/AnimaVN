@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TtsConnection, VoiceProfile } from '../../lib/api';
-import { bindAdd, bindRemove, soloVoice, voiceOptions } from './voiceSlotModel';
+import { bindAdd, bindRemove, bindRemoveAll, soloVoice, voiceOptions } from './voiceSlotModel';
 
 const conn = (id: string, name: string, api_type: TtsConnection['api_type'] = 'gpt_sovits'): TtsConnection => ({
   id,
@@ -87,5 +87,21 @@ describe('soloVoice', () => {
   it('replaces the whole binding: one voice, no backups; null means no voice', () => {
     expect(soloVoice('a')).toEqual({ main: 'a', extras: [] });
     expect(soloVoice(null)).toEqual({ main: null, extras: [] });
+  });
+});
+
+describe('bindRemoveAll:撤销一次导入,删掉的几个声音从当前卡的绑定里一次去掉', () => {
+  it('主声音被删了:不念了,备用的不顶上去', () => {
+    expect(bindRemoveAll({ main: 'gone', extras: ['b'] }, ['gone'])).toEqual({ main: null, extras: ['b'] });
+  });
+
+  it('几个备用声音一起删了:一次全去掉(分几次去会把前一次去掉的又带回来)', () => {
+    expect(bindRemoveAll({ main: 'a', extras: ['x', 'b', 'y'] }, ['x', 'y'])).toEqual({ main: 'a', extras: ['b'] });
+  });
+
+  it('删的都不在她身上:原样返回同一份(不用再写一遍绑定)', () => {
+    const b = { main: 'a', extras: ['b'] };
+    expect(bindRemoveAll(b, ['x'])).toBe(b);
+    expect(bindRemoveAll(b, [])).toBe(b);
   });
 });

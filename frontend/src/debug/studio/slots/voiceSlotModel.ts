@@ -64,3 +64,16 @@ export function bindRemove(binding: CardVoices, id: string): CardVoices {
     extras: binding.extras.filter((x) => x !== id),
   };
 }
+
+/**
+ * 一次拿掉几个声音(撤销导入删了这次新建的几个):规矩同 bindRemove。要一次算完 —— 分几次 bindRemove
+ * 都从同一份旧绑定出发的话,后一次会把前一次拿掉的又带回去。一个都不在里面就原样返回同一份,调用的一看就知道不用再写
+ */
+export function bindRemoveAll(binding: CardVoices, ids: readonly string[]): CardVoices {
+  const gone = new Set(ids);
+  if (!(binding.main !== null && gone.has(binding.main)) && !binding.extras.some((x) => gone.has(x))) return binding;
+  return {
+    main: binding.main !== null && gone.has(binding.main) ? null : binding.main,
+    extras: binding.extras.filter((x) => !gone.has(x)),
+  };
+}

@@ -114,7 +114,8 @@ export function SpriteInspector(props: SpriteInspectorProps) {
             替换图片
           </Btn>
           <span className="st-flex" />
-          <DeleteBtn small label="删除差分" onConfirm={props.onDelete} />
+          {/* 跟着差分换 key:Safari 点按钮不给焦点、onBlur 不触发,不换的话按过一下再改选别的,「再点一下删除」还留着 */}
+          <DeleteBtn key={s.id} small label="删除差分" onConfirm={props.onDelete} />
         </>
       }
     >

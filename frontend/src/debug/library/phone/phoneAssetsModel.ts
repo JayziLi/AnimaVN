@@ -1,10 +1,12 @@
 /**
  * 手机局内菜单「素材」页(PhoneAssets)的纯逻辑:每一行的小字、包列表怎么排、「给她用」怎么写绑定、换完提示什么。
  * 11-07 用户在效果图里挑了 A:素材 → 立绘 / 背景 / BGM / CG → 包列表 → 看一眼再换。
- * 换法和电脑版素材页页头「给「她」用」一样(AssetLibrary.giveToActive):立绘 / CG 整个换,背景、BGM 只换自己那一栏。
+ * 换法和电脑版素材页页头「给「她」用」一样(AssetLibrary.giveToActive):立绘整个换,CG 换掉导入的(AI 生成的留着),
+ * 背景、BGM 只换自己那一栏。
  */
 
 import type { CardSceneParts } from '../../lib/api';
+import { giveCgPack } from '../../studio/editors/cgEdit';
 import type { CardBindingWriter } from '../libraryApi';
 import { KIND_INFO, sortItems, type LibraryItem } from '../libraryModel';
 
@@ -45,8 +47,9 @@ export function packGroups(items: readonly LibraryItem[], cardId: string): { usi
 }
 
 /**
- * 给她用:立绘 / CG 整个换成这一个;背景、BGM 只换自己那一栏,另一栏照现在的原样写回去。
- * CG 传 null = 不用 CG
+ * 给她用:立绘整个换成这一个;背景、BGM 只换自己那一栏,另一栏照现在的原样写回去。
+ * CG 照卡编辑器 CG 栏的规矩(giveCgPack):换的是导入的包,生图收藏的 AI 包留着 —— 要先读她现在绑着哪些(readCg),
+ * cgPacks 是 CG 包列表(看哪个是 AI 生成的)。CG 传 null = 不用 CG
  */
 export async function giveTo(
   writer: CardBindingWriter,
@@ -54,10 +57,12 @@ export async function giveTo(
   cardId: string,
   packId: string | null,
   readScene: () => Promise<CardSceneParts>,
+  readCg: () => Promise<readonly string[]>,
+  cgPacks: readonly { id: string; generated?: boolean | null }[],
 ): Promise<void> {
   const ids = packId ? [packId] : [];
   if (kind === 'sprite') return writer.sprite(cardId, ids);
-  if (kind === 'cg') return writer.cg(cardId, ids);
+  if (kind === 'cg') return writer.cg(cardId, packId ? giveCgPack(await readCg(), cgPacks, packId) : []);
   const now = await readScene();
   return writer.scene(cardId, kind === 'bg' ? { bg: ids, bgm: now.bgm } : { bg: now.bg, bgm: ids });
 }

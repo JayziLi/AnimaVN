@@ -56,29 +56,48 @@ describe('packGroups: the pack list puts what she uses first', () => {
 describe('giveTo: putting a pack on her card', () => {
   const scene: CardSceneParts = { bg: ['old-bg'], bgm: ['old-bgm'] };
   const readScene = async () => scene;
+  // 她现在绑着导入的 CG 包 A 和生图收藏建的 AI 包 G
+  const readCg = async () => ['A', 'G'];
+  const cgPacks = [
+    { id: 'A', generated: false },
+    { id: 'B', generated: false },
+    { id: 'G', generated: true },
+  ];
 
   it('replaces the whole sprite set', async () => {
     const { writer, calls } = recordingWriter();
-    await giveTo(writer, 'sprite', 'c1', 'p1', readScene);
+    await giveTo(writer, 'sprite', 'c1', 'p1', readScene, readCg, cgPacks);
     expect(calls).toEqual([['sprite', 'c1', ['p1']]]);
   });
 
   it('changes only the background side and keeps her music', async () => {
     const { writer, calls } = recordingWriter();
-    await giveTo(writer, 'bg', 'c1', 'p2', readScene);
+    await giveTo(writer, 'bg', 'c1', 'p2', readScene, readCg, cgPacks);
     expect(calls).toEqual([['scene', 'c1', { bg: ['p2'], bgm: ['old-bgm'] }]]);
   });
 
   it('changes only the music side and keeps her backgrounds', async () => {
     const { writer, calls } = recordingWriter();
-    await giveTo(writer, 'bgm', 'c1', 'p3', readScene);
+    await giveTo(writer, 'bgm', 'c1', 'p3', readScene, readCg, cgPacks);
     expect(calls).toEqual([['scene', 'c1', { bg: ['old-bg'], bgm: ['p3'] }]]);
   });
 
   it('turns CG off when no pack is given', async () => {
     const { writer, calls } = recordingWriter();
-    await giveTo(writer, 'cg', 'c1', null, readScene);
+    await giveTo(writer, 'cg', 'c1', null, readScene, readCg, cgPacks);
     expect(calls).toEqual([['cg', 'c1', []]]);
+  });
+
+  it('换一个导入的 CG 包:原来导入的换掉,生图收藏的 AI 包留着', async () => {
+    const { writer, calls } = recordingWriter();
+    await giveTo(writer, 'cg', 'c1', 'B', readScene, readCg, cgPacks);
+    expect(calls).toEqual([['cg', 'c1', ['B', 'G']]]);
+  });
+
+  it('给她用的是 AI 包:导入的包不拿掉', async () => {
+    const { writer, calls } = recordingWriter();
+    await giveTo(writer, 'cg', 'c1', 'G', readScene, async () => ['A'], cgPacks);
+    expect(calls).toEqual([['cg', 'c1', ['G', 'A']]]);
   });
 });
 

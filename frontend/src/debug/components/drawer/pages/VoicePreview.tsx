@@ -53,19 +53,23 @@ function useVoiceTry(main: VoiceProfile) {
   const [elapsed, setElapsed] = useState(0);
   const [playing, setPlaying] = useState(false);
   const raf = useRef<number | null>(null);
+  // 这一页还挂着没有:合成要几秒到几十秒,等的时候离开了(关菜单回游戏、换音色、换页),回来的那段就别放了
+  const alive = useRef(false);
 
   const stopClock = () => {
     if (raf.current !== null) cancelAnimationFrame(raf.current);
     raf.current = null;
   };
-  // 离开这一页:别让试听一直响
-  useEffect(
-    () => () => {
+  // 离开这一页:别让试听一直响。alive 要在挂上时置 true(不能只靠初值):
+  // 开发模式的 StrictMode 会先挂、卸、再挂,只靠初值的话模拟卸载一次以后就再也念不出来
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
       stopClock();
       voicePlayer.stop();
-    },
-    [],
-  );
+    };
+  }, []);
 
   const play = async (t: Take) => {
     stopClock();
@@ -104,6 +108,8 @@ function useVoiceTry(main: VoiceProfile) {
       const ctx = audioBus.context;
       if (!ctx) throw new Error('浏览器还没允许出声,先点一下页面再试');
       const buffer = await ctx.decodeAudioData(r.audio.slice(0));
+      // 合成回来时这一页已经不在了:不放 —— 试念和游戏念台词共用 voicePlayer,一放就把游戏正在念 / 等着念的那句掐掉
+      if (!alive.current) return;
       const t: Take = {
         audio: r.audio,
         bars: peaks(buffer.getChannelData(0), BARS),

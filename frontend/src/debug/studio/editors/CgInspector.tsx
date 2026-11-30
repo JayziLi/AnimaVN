@@ -170,7 +170,9 @@ export function CgInspector(props: CgInspectorProps) {
               删除构图
             </Btn>
           ) : (
+            // 跟着构图换 key:Safari 点按钮不给焦点、onBlur 不触发,不换的话按过一下再改选别的,待删状态还留着
             <DeleteBtn
+              key={cg.id}
               small
               label="删除构图"
               armedLabel={variants.length > 0 ? `连同 ${variants.length} 张差分一起删` : '再点一下删除'}

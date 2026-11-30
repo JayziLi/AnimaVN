@@ -34,6 +34,7 @@ import type { SpriteStage } from '../plugins/spriteLayout';
 import { Icon, type IconName } from '../studio/icons';
 import { PanelRail, PanelResizer } from '../studio/panelParts';
 import { DEFAULT_PANELS, InspectorCollapse, useSidePanels, type SidePanelOptions } from '../studio/sidePanels';
+import { giveCgPack } from '../studio/editors/cgEdit';
 import { LayerSkin } from '../studio/layerSkin';
 import { Btn, ConfirmDialog, IconBtn, Inspector, PromptDialog } from '../studio/ui';
 import { ImportMenuButton } from './ImportMenuButton';
@@ -61,6 +62,7 @@ import {
   filterChips,
   filterChipsForActiveCard,
   filterItems,
+  pickSelected,
   sortItems,
   sortOptions,
   storageSummary,
@@ -321,7 +323,14 @@ export function AssetLibrary(props: AssetLibraryProps) {
     () => (all ? sortItems(filterItems(all, filter, query, { cardNames, labels, activeCardId }), sort) : []),
     [all, filter, query, cardNames, labels, sort, activeCardId],
   );
-  const selected = (route.id ? all?.find((i) => i.id === route.id) : undefined) ?? visible[0] ?? null;
+  // 每个页签上次中间显示的是哪个:没在左栏点过时,后台重读让列表重排(删差分变小、改名、绑卡被筛掉)也接着显示它。
+  // 玩家自己改搜索 / 筛选 / 排序时清掉(下面 onSort、onFilter、搜索框),中间照旧换成新列表排第一的
+  const shown = useRef<Partial<Record<LibraryKind, string>>>({});
+  const selected = kind ? pickSelected(route.id, shown.current[kind], all, visible) : null;
+  const selectedId = selected?.id ?? null;
+  useEffect(() => {
+    if (kind && selectedId) shown.current[kind] = selectedId;
+  }, [kind, selectedId]);
   const groups = useMemo(() => (all ? duplicateGroups(all) : []), [all]);
   const sameAs = selected ? (groups.find((g) => g.some((i) => i.id === selected.id)) ?? []).filter((i) => i.id !== selected.id) : [];
   const summary = useMemo(() => storageSummary(all ?? [], storage), [all, storage]);
@@ -379,6 +388,8 @@ export function AssetLibrary(props: AssetLibraryProps) {
     try {
       await libraryApi.remove(k, item.id);
       notify('ok', `已删除「${item.name}」`);
+      // 删完回到列表第一个(不停在删掉的那个上)
+      shown.current[k] = undefined;
       onRoute({ tab: k, id: null });
       forgetCardBackgrounds();
       reloadAfterChange(k);
@@ -405,7 +416,8 @@ export function AssetLibrary(props: AssetLibraryProps) {
 
   /**
    * 菜单「素材」页头「给「她」用」(10-26):每样只用一个,换了就把游戏里现在这张卡这一样整个替换成选中的这个包 ——
-   * 立绘 / 声音 / CG 整个换掉;背景、BGM 各自只换自己那一栏(另一栏先读一遍现在的,原样带回去)。
+   * 立绘 / 声音整个换掉;CG 换掉导入的、生图收藏的 AI 包留着(giveCgPack);
+   * 背景、BGM 各自只换自己那一栏(另一栏先读一遍现在的,原样带回去)。
    * 用的是已有的整组替换 PUT,不是另一个接口;声音换了不留备用(extras 清空)
    */
   const [usingForActive, setUsingForActive] = useState(false);
@@ -416,8 +428,11 @@ export function AssetLibrary(props: AssetLibraryProps) {
     try {
       if (k === 'sprite') await writer.sprite(active.id, [item.id]);
       else if (k === 'voice') await writer.voice(active.id, { main: item.id, extras: [] });
-      else if (k === 'cg') await writer.cg(active.id, [item.id]);
-      else {
+      else if (k === 'cg') {
+        // CG 照卡编辑器 CG 栏的规矩:换的是导入的包,生图收藏的 AI 包留着(先读她现在绑着哪些)
+        const bound = await debugApi.getCardCgPacks(active.id);
+        await writer.cg(active.id, giveCgPack(bound, lists.cg ?? [], item.id));
+      } else {
         const now = await debugApi.getCardScenePacks(active.id);
         await writer.scene(active.id, k === 'bg' ? { bg: [item.id], bgm: now.bgm } : { bg: now.bg, bgm: [item.id] });
       }
@@ -512,7 +527,8 @@ export function AssetLibrary(props: AssetLibraryProps) {
 
   const undone = (result: ImportUndoPreview) => {
     reloadAll();
-    for (const k of ['sprite', 'scene', 'cg'] as const) sync.packs(k);
+    // 声音也刷新:撤销可能删了这次新建的声音,游戏和卡编辑器手上的声音列表要跟着去掉它
+    for (const k of ['sprite', 'scene', 'cg', 'voice'] as const) sync.packs(k);
     props.onUndone?.(result);
   };
 
@@ -596,7 +612,11 @@ export function AssetLibrary(props: AssetLibraryProps) {
             aria-label="搜索"
             placeholder={kind === 'sprite' ? '搜索名称、角色、差分' : '搜索名称、角色'}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              // 搜索是五个页签共用的:搜了什么,哪个页签都换成搜出来排第一的
+              shown.current = {};
+              setQuery(e.target.value);
+            }}
           />
         </label>
       )}
@@ -649,10 +669,18 @@ export function AssetLibrary(props: AssetLibraryProps) {
           selectedId={selected?.id ?? null}
           onSelect={select}
           sort={sort}
-          onSort={(by) => setSorts((s) => ({ ...s, [kind]: by }))}
+          onSort={(by) => {
+            // 自己换的排序:中间换成新顺序排第一的,不留着上次显示的
+            shown.current[kind] = undefined;
+            setSorts((s) => ({ ...s, [kind]: by }));
+          }}
           chips={chips}
           filter={filter}
-          onFilter={(f) => setFilters((s) => ({ ...s, [kind]: f }))}
+          onFilter={(f) => {
+            // 自己点的筛选:中间换成筛完排第一的(点「重复」右栏就是重复的那个)
+            shown.current[kind] = undefined;
+            setFilters((s) => ({ ...s, [kind]: f }));
+          }}
           query={query}
           storage={summary}
           cleaning={cleaning}

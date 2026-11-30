@@ -276,7 +276,13 @@ export function PersonaView(props: PersonaPageProps) {
         footer={
           <>
             <span className="st-flex" />
-            <ArmedBtn label="删除人设" disabled={busy || !editing} onConfirm={() => void remove()} />
+            {/* key 跟着人设:点了一下删除再换选别的人设,按钮回到原样,不会一点就删掉新选的那个 */}
+            <ArmedBtn
+              key={editing?.id ?? 'none'}
+              label="删除人设"
+              disabled={busy || !editing}
+              onConfirm={() => void remove()}
+            />
           </>
         }
       >

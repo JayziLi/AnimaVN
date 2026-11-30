@@ -19,6 +19,7 @@ import type { ScenePluginState } from '../plugins/useScenePlugin';
 import type { SpriteLayoutState } from '../plugins/useSpriteLayout';
 import type { SpritePackState } from '../plugins/useSpritePacks';
 import type { VoicePluginState } from '../plugins/useVoicePlugin';
+import { giveCgPack } from '../studio/editors/cgEdit';
 import type { SlotKey } from '../studio/types';
 import type { TagKind } from '../vn/script';
 import { useTimelineEngine } from '../vn/useTimelineEngine';
@@ -186,7 +187,6 @@ export function PluginsDrawer(outer: Props) {
     if (props.card && props.card.id === viewId) return props.card;
     return props.cards.find((c) => c.id === viewId) ?? null;
   }, [viewId, props.card, props.cards]);
-  const view = useCardView(viewCard, props.voice.profiles);
   // 游戏菜单里:「看哪张卡」放进菜单面板的页头右边(设计稿 whole.js 的 topSlot),三栏上面不再多占一行
   const rootRef = useRef<HTMLDivElement>(null);
   const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null);
@@ -196,7 +196,8 @@ export function PluginsDrawer(outer: Props) {
     setHeadSlot(head);
   }, [game]);
   const isCurrent = viewCard !== null && viewCard.id === currentId;
-  // 看的是当前卡时,调试台这边换了包、绑了声音(卡编辑器、游戏里改的)就重读一次,圆点和小标签跟着变
+  // 看的是当前卡时,调试台这边换了包、绑了声音(卡编辑器、素材页、游戏里改的)就重读一次,圆点和小标签跟着变。
+  // 签名交给 useCardView 和缓存比:插件页关着时换的(去素材页换完再回来)也对得上、会重读
   const currentAssets = [
     props.sprite.packs.packId,
     enabledOnly(props.sprite.packs.sprites).length,
@@ -206,13 +207,7 @@ export function PluginsDrawer(outer: Props) {
     props.scene.assets.length,
     props.voice.binding.main,
   ].join('|');
-  const seenAssets = useRef(currentAssets);
-  const { reload: reloadView } = view;
-  useEffect(() => {
-    if (seenAssets.current === currentAssets) return;
-    seenAssets.current = currentAssets;
-    if (isCurrent) reloadView();
-  }, [currentAssets, isCurrent, reloadView]);
+  const view = useCardView(viewCard, props.voice.profiles, isCurrent ? currentAssets : undefined);
 
   // ---- 语音服务:打开抽屉时每台测一次(并发),结果这次打开期间留着,左栏和语音服务页共用 ----
   const [ttsTests, setTtsTests] = useState<Record<string, TtsTest>>({});
@@ -347,7 +342,8 @@ export function PluginsDrawer(outer: Props) {
 
   /**
    * 素材直接换(10-25/26 用户定):插件页立绘 / 语音 / 背景 / BGM / CG 五页「常用」第一行一个下拉框,
-   * 下拉里是库里全部的包,不分「她的 / 别人的」,选了马上整个替换掉这张卡这一样原来的绑定(声音也不留备用)。
+   * 下拉里是库里全部的包,不分「她的 / 别人的」,选了马上整个替换掉这张卡这一样原来的绑定(声音也不留备用;
+   * CG 只换导入的,生图收藏的 AI 包留着,和卡编辑器 CG 栏一样)。
    * 看的是当前卡就走插件状态(游戏里马上换上);看别的卡就直接写库再重读那张卡。后台接口本来就是整组替换
    * (PUT sprite-packs / voices / scene-packs / cg-packs),没加新接口。
    */
@@ -401,7 +397,9 @@ export function PluginsDrawer(outer: Props) {
   const replaceCgPack = async (packId: string) => {
     if (!viewCard) return;
     try {
-      await debugApi.setCardCgPacks(viewCard.id, [packId]);
+      // 照卡编辑器 CG 栏的规矩:换的是导入的包,生图收藏的 AI 包留着(先读这张卡现在绑着哪些)
+      const bound = await debugApi.getCardCgPacks(viewCard.id);
+      await debugApi.setCardCgPacks(viewCard.id, giveCgPack(bound, props.scene.cgPacks, packId));
       if (isCurrent) await props.scene.reloadCard();
       else view.reload();
       await props.scene.refreshCgPacks();

@@ -41,6 +41,23 @@ export function replaceImportedCgPack(
   return [id, ...generated];
 }
 
+/**
+ * 卡编辑器以外的「给她用」一个 CG 包(菜单「素材」页页头、手机素材页、插件页 CG 下拉):和 CG 栏同一条规矩 ——
+ * 给的是导入的包就整个换掉原来导入的,生图收藏的 AI 包留着;给的是 AI 包就接回去,导入的也不拿掉。
+ * 不然一换包,收藏的 CG 在游戏里就全没了,下次收藏还会另建一个「AI 生图 · 卡名 2」。
+ * 选的那个都排第一:插件页 CG 下拉、页头小标签按绑定里第一个包显示,选完要看得到是它。
+ * packs 可以直接给素材库的列表(generated 可能是 null,当导入的)
+ */
+export function giveCgPack(
+  bound: readonly string[],
+  packs: readonly { id: string; generated?: boolean | null }[],
+  id: string,
+): string[] {
+  const known = packs.map((p) => ({ id: p.id, generated: p.generated === true }));
+  if (known.find((p) => p.id === id)?.generated) return [id, ...bound.filter((x) => x !== id)];
+  return replaceImportedCgPack(bound, known, id);
+}
+
 /** 这张卡另外绑着几个 AI 生成的 CG 包(CG 栏里不显示,空状态时提一句) */
 export function generatedBoundCount(bound: readonly string[], packs: readonly Pick<CgPack, 'id' | 'generated'>[]): number {
   return bound.filter((id) => packs.find((p) => p.id === id)?.generated === true).length;

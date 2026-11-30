@@ -86,7 +86,14 @@ export function CardPanel({
   bindings,
 }: Props) {
   const [showNotes, setShowNotes] = useState(false);
-  const [greetingIndex, setGreetingIndex] = useState(0);
+  const [greetingAt, setGreetingIndex] = useState(0);
+  // 换了卡就回到主开场白(和酒馆一样)。这个面板换卡时不重新挂载,不归零的话在卡 A 翻到「其他开场 2」,
+  // 切到卡 B 还停在第 3 条:B 没那么多条时框是空的,打字会写出带空位的其他开场白,保存一直失败
+  const [greetingFor, setGreetingFor] = useState(selectedId);
+  if (greetingFor !== selectedId) {
+    setGreetingFor(selectedId);
+    setGreetingIndex(0);
+  }
 
   if (collapsed) {
     return (
@@ -100,6 +107,9 @@ export function CardPanel({
 
   // 开场白 + 其他开场白合成一个可翻页的列表,和酒馆的「其他开场」一致
   const greetings = card ? [card.first_mes, ...card.alternate_greetings] : [];
+  // 再夹一道:卡编辑器资料页里删了其他开场白、两张还没存进库的卡之间切换(selectedId 都是 null)时也不越界
+  // (和 studio/profile/CardFieldsView 一样)
+  const greetingIndex = Math.min(greetingAt, Math.max(0, greetings.length - 1));
   const activeGreeting = greetings[greetingIndex] ?? '';
 
   const setGreeting = (v: string) => {
@@ -322,7 +332,7 @@ export function CardPanel({
                 <span className="greeting-pager">
                   <button
                     className="icon-btn tiny"
-                    onClick={() => setGreetingIndex((i) => Math.max(0, i - 1))}
+                    onClick={() => setGreetingIndex(Math.max(0, greetingIndex - 1))}
                     disabled={greetingIndex === 0}
                     title="上一条"
                   >
@@ -333,7 +343,7 @@ export function CardPanel({
                   </span>
                   <button
                     className="icon-btn tiny"
-                    onClick={() => setGreetingIndex((i) => Math.min(greetings.length - 1, i + 1))}
+                    onClick={() => setGreetingIndex(Math.min(greetings.length - 1, greetingIndex + 1))}
                     disabled={greetingIndex >= greetings.length - 1}
                     title="下一条"
                   >
