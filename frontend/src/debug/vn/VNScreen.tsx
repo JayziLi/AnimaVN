@@ -100,6 +100,7 @@ import { Switch } from './ui/Switch';
 import { echoHoldMs, playerSaid } from './echo';
 import { replyAfter } from './between';
 import { waitLabel } from './waitLabel';
+import { followReply, type Cursor } from './followReply';
 import { gateLists, prefetchTargets } from './prefetchPlan';
 import { menuEscStep } from './menuEsc';
 import { PopWindow } from './ui/PopWindow';
@@ -333,12 +334,6 @@ interface Props {
   onRemoveToast?: (id: number) => void;
   /** 这次生成失败了(还没重试 / 重新发):对话区停在你说的那句,台词上方放一张报错纸卡 */
   genFail?: GenFail | null;
-}
-
-interface Cursor {
-  id: string;
-  swipe: number;
-  line: number;
 }
 
 interface BgView {
@@ -871,21 +866,22 @@ export function VNScreen({
   // 往回翻、读档、在历史里「回到这里」都不放。挪光标的地方先把它设上,useSpriteFx 读完就清掉
   const forwardRef = useRef(false);
 
-  // 新冒出来的回复(发送 / 继续生成)自动跳过去
+  // 新冒出来的回复(发送 / 插话 / 继续生成)自动跳过去。渲染时就跳(和上面换对话一样),见 followReply.ts:
+  // 插话截出新分支时,等 effect 再跳的话中间那一帧会退回这条的第一句,立绘、CG、音乐闪回去
   const seenRef = useRef(new Set(entries.map((e) => e.id)));
   // 换了对话(读档、新故事、换角色)时整张对话的条目都是「没见过」的,但那不是新冒出来的回复:
   // 光标上面已经放到最新一条的开头了,这里只认账,不当成往下读 —— 不然一读档就放立绘切换特效和音效
   const seenChat = useRef(chatKey);
+  const follow = seenChat.current === chatKey ? followReply(entries, seenRef.current, cursor) : null;
+  if (follow) {
+    forwardRef.current = true;
+    setCursor(follow);
+  }
   useEffect(() => {
     if (seenChat.current !== chatKey) {
       seenChat.current = chatKey;
       seenRef.current = new Set(entries.map((e) => e.id));
       return;
-    }
-    const last = entries[entries.length - 1];
-    if (last && last.role === 'assistant' && !seenRef.current.has(last.id)) {
-      forwardRef.current = true;
-      setCursor({ id: last.id, swipe: last.swipeIndex, line: 0 });
     }
     for (const e of entries) seenRef.current.add(e.id);
   }, [entries, chatKey]);
