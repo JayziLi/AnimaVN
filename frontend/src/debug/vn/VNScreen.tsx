@@ -99,6 +99,7 @@ import { GameIcon } from './ui/GameIcon';
 import { Switch } from './ui/Switch';
 import { echoHoldMs, playerSaid } from './echo';
 import { replyAfter } from './between';
+import { waitLabel } from './waitLabel';
 import { gateLists, prefetchTargets } from './prefetchPlan';
 import { menuEscStep } from './menuEsc';
 import { PopWindow } from './ui/PopWindow';
@@ -2620,7 +2621,7 @@ export function VNScreen({
                     <GameIcon name="think" size={15} />
                     <span className="lb">
                       {waiting
-                        ? `${reasoning && settings.showThinking ? '正在思考' : '正在组织语言…'} ${seconds(elapsed)}`
+                        ? `${waitLabel(elapsed, Boolean(reasoning))} ${seconds(elapsed)}`
                         : info?.reasoningMs
                           ? `已思考 ${seconds(info.reasoningMs)}`
                           : // 正文已经在写、秒数要等生成完才有:先写「已思考」,别跳成「思考过程」
@@ -2631,7 +2632,8 @@ export function VNScreen({
                     {reasoning && settings.showThinking && <span className="more">{thinkOpen ? '收起' : '展开'}</span>}
                   </button>
                 )}
-                {phoneBar && versionSwitch}
+                {/* 等第一个字时先不放:生成中本来就换不了,手机上和「正在组织语言… (；´Д｀) 63.2 秒」挤不下一行 */}
+                {phoneBar && !waiting && versionSwitch}
               </div>
               <div className="ga-rule" aria-hidden="true" />
               <div className="ga-body">
@@ -2754,9 +2756,7 @@ export function VNScreen({
                   <Feather size={16} className={waiting ? 'breathe' : ''} />
                   <span className="vn-think-label">
                     {waiting
-                      ? reasoning && settings.showThinking
-                        ? '正在思考'
-                        : '正在组织语言…'
+                      ? waitLabel(elapsed, Boolean(reasoning))
                       : info?.reasoningMs
                         ? `已思考 ${seconds(info.reasoningMs)}`
                         : streaming
