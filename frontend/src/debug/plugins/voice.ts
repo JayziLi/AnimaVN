@@ -167,11 +167,16 @@ export function voiceForSpeaker(
   );
 }
 
-/** 念之前的清理:括号里的动作、*动作*、各种引号都不念 */
+/**
+ * 念之前的清理:括号里的动作、*动作*、各种引号都不念。
+ * 句中开的「『 换成「、」留个停顿:直接删的话「たびに『あ」的「に」「あ」会被 GSV 连读成 nya。
+ * 只认这两种:“” 多是中文的强调词(所谓的“恋爱”),不该多一个停顿
+ */
 export function cleanSpeech(text: string): string {
   return text
     .replace(/（[^）]*）|\([^)]*\)/g, '')
     .replace(/\*[^*]*\*/g, '')
+    .replace(/(?<=[\p{L}\p{N}」』])[「『]/gu, '、')
     .replace(/[*「」『』“”"‘’]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
