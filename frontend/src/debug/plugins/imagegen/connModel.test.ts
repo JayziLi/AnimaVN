@@ -5,6 +5,7 @@ import {
   accountText,
   addressText,
   autoName,
+  isNaiRelay,
   checkText,
   connectionText,
   connOption,
@@ -57,6 +58,8 @@ describe('画图连接', () => {
     expect(autoName('novelai', null, 'Opus · Anlas 1200')).toBe('NovelAI · Opus');
     expect(autoName('novelai', null, 'Opus(没有在订阅) · Anlas 0')).toBe('NovelAI · Opus');
     expect(autoName('novelai', null, null)).toBe('NovelAI');
+    // NAI 中转:名字里写中转站的主机,查连接那句(查不到账户)不当档位
+    expect(autoName('novelai', 'https://nai.example.com', '中转站查不到账户,能不能画点「测试出图」试试')).toBe('NovelAI 中转 · nai.example.com');
     expect(autoName('sdapi', 'http://127.0.0.1:7860', null)).toBe('本地 SD · 本机');
     expect(autoName('sdapi', 'http://192.168.1.20:7860', null)).toBe('本地 SD · 192.168.1.20');
     expect(autoName('openai', 'https://api.example.com/v1', null)).toBe('中转 · api.example.com');
@@ -112,18 +115,20 @@ describe('画图连接', () => {
     expect(costText('sdapi', 0)).toBe('本地');
     expect(novelaiCost(c, { w: 1344, h: 768 }, true, false)).toBe(0);
     expect(novelaiCost(c, { w: 1344, h: 768 }, true, true)).toBe(5);
-    expect(trialCost({ kind: 'novelai' }, c, DEFAULT_CARD_PREFS, undefined, false, screen)).toBe('免费');
-    expect(trialCost({ kind: 'novelai' }, { ...c, steps: 40 }, DEFAULT_CARD_PREFS, undefined, false, screen)).toMatch(/^扣 \d+ Anlas$/);
+    expect(trialCost({ kind: 'novelai', base_url: null }, c, DEFAULT_CARD_PREFS, undefined, false, screen)).toBe('免费');
+    expect(trialCost({ kind: 'novelai', base_url: null }, { ...c, steps: 40 }, DEFAULT_CARD_PREFS, undefined, false, screen)).toMatch(/^扣 \d+ Anlas$/);
     // 不是 Opus:V5 1344×768、23 步扣 26(10-09 在 Tablet 上实扣)
     const tablet = { tier: 1, active: true, anlas: 100, v5_percent: null, v5_next_percent_s: null };
-    expect(trialCost({ kind: 'novelai' }, c, DEFAULT_CARD_PREFS, tablet, false, screen)).toBe('扣 26 Anlas');
+    expect(trialCost({ kind: 'novelai', base_url: null }, c, DEFAULT_CARD_PREFS, tablet, false, screen)).toBe('扣 26 Anlas');
     // 带立绘参考另加 5(V5 11-30 实测免费尺寸也只扣这 5,V4.5 一样);没选卡不带参考图
-    expect(trialCost({ kind: 'novelai' }, c, DEFAULT_CARD_PREFS, undefined, true, screen)).toBe('扣 5 Anlas');
-    expect(trialCost({ kind: 'novelai' }, c, DEFAULT_CARD_PREFS, tablet, true, screen)).toBe('扣 31 Anlas');
+    expect(trialCost({ kind: 'novelai', base_url: null }, c, DEFAULT_CARD_PREFS, undefined, true, screen)).toBe('扣 5 Anlas');
+    expect(trialCost({ kind: 'novelai', base_url: null }, c, DEFAULT_CARD_PREFS, tablet, true, screen)).toBe('扣 31 Anlas');
     const v45 = { ...c, model: 'nai-diffusion-4-5-full' };
-    expect(trialCost({ kind: 'novelai' }, v45, DEFAULT_CARD_PREFS, undefined, true, screen)).toBe('扣 5 Anlas');
-    expect(trialCost({ kind: 'novelai' }, v45, DEFAULT_CARD_PREFS, undefined, false, screen)).toBe('免费');
-    expect(trialCost({ kind: 'openai' }, c, DEFAULT_CARD_PREFS, undefined, true, screen)).toBe('按你的中转站计费');
+    expect(trialCost({ kind: 'novelai', base_url: null }, v45, DEFAULT_CARD_PREFS, undefined, true, screen)).toBe('扣 5 Anlas');
+    expect(trialCost({ kind: 'novelai', base_url: null }, v45, DEFAULT_CARD_PREFS, undefined, false, screen)).toBe('免费');
+    expect(trialCost({ kind: 'openai', base_url: 'https://relay.example/v1' }, c, DEFAULT_CARD_PREFS, undefined, true, screen)).toBe('按你的中转站计费');
+    // NAI 中转(NovelAI 连接填了地址)按中转站计费,不按 Opus 免费范围算
+    expect(trialCost({ kind: 'novelai', base_url: 'https://nai.example' }, { ...c, steps: 40 }, DEFAULT_CARD_PREFS, undefined, true, screen)).toBe('按你的中转站计费');
   });
 
   it('本地 SD 的采样器:NovelAI 的 k_ 开头按没选算;别的照用', () => {
@@ -204,6 +209,8 @@ describe('画面页', () => {
     expect(costPending(conn('a', 'novelai'), {}, { a: '401' })).toBe(false);
     expect(costPending(conn('a', 'sdapi'), {}, {})).toBe(false);
     expect(costPending(conn('a', 'openai'), {}, {})).toBe(false);
+    // NAI 中转查不了账户,不用等
+    expect(costPending({ ...conn('a', 'novelai'), base_url: 'https://nai.example' }, {}, {})).toBe(false);
   });
 });
 
@@ -217,11 +224,12 @@ describe('改一条连接', () => {
     expect(tidyUrl('')).toBeNull();
   });
 
-  it('改没改地址:末尾多个 / 不算改;NovelAI 没有地址这一项', () => {
+  it('改没改地址:末尾多个 / 不算改;NovelAI 留空是官方,填了是 NAI 中转', () => {
     expect(urlChanged(sd, 'http://192.168.1.20:7860/')).toBe(false);
     expect(urlChanged(sd, 'http://192.168.1.20:7861')).toBe(true);
     expect(urlChanged(sd, '')).toBe(true);
-    expect(urlChanged(nai, 'http://whatever')).toBe(false);
+    expect(urlChanged(nai, '')).toBe(false);
+    expect(urlChanged(nai, 'https://nai.example')).toBe(true);
   });
 
   it('保存发什么:地址变了带地址,填了 key 带 key,什么都没变不发', () => {
@@ -240,7 +248,7 @@ describe('改一条连接', () => {
     // 本来就没 key,改地址也没东西可清
     expect(keyHint({ ...sd, has_key: false }, 'http://192.168.1.20:7861')).toBe('可不填');
     expect(keyHint(nai, '')).toBe('已保存(留空不变)');
-    expect(keyHint({ ...nai, has_key: false }, '')).toBe('pst- 开头的那串');
+    expect(keyHint({ ...nai, has_key: false }, '')).toBe('pst- 开头的 token,或中转站给的 key');
   });
 
   it('按连接存的账户、报错:去掉一条,别的不动、原来的那份不改', () => {
@@ -248,5 +256,18 @@ describe('改一条连接', () => {
     expect(without(m, 'a')).toEqual({ b: 2 });
     expect(without(m, 'gone')).toEqual({ a: 1, b: 2 });
     expect(m).toEqual({ a: 1, b: 2 });
+  });
+});
+
+describe('NAI 中转(NovelAI 连接填了地址)', () => {
+  it('填了地址才算中转;官方、别的种类都不算', () => {
+    expect(isNaiRelay({ kind: 'novelai', base_url: 'https://nai.example' })).toBe(true);
+    expect(isNaiRelay({ kind: 'novelai', base_url: null })).toBe(false);
+    expect(isNaiRelay({ kind: 'openai', base_url: 'https://relay.example/v1' })).toBe(false);
+  });
+
+  it('卡片小字写中转站的地址;官方还是写官方地址', () => {
+    expect(addressText({ kind: 'novelai', base_url: 'https://nai.example' })).toBe('nai.example');
+    expect(addressText({ kind: 'novelai', base_url: null })).toBe('官方地址');
   });
 });

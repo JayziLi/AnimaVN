@@ -139,7 +139,7 @@ export function AddConnDialog({
   // 玩家自己改过名字:连上以后不再自动起名
   const [named, setNamed] = useState(false);
   const fields = KIND_FIELDS[kind];
-  const ready = !fields.url || tidyUrl(url) !== null;
+  const ready = !fields.url || fields.urlOptional || tidyUrl(url) !== null;
 
   const pickKind = (k: ConnKind) => {
     // 建好以后种类就定了;没建之前换一种,上一种填的地址和 key 不带过去
@@ -168,8 +168,8 @@ export function AddConnDialog({
       setKey('');
       const r = await store.checkConn(c.id);
       setResult(r);
-      // NovelAI 连上了:查一下账户,「画一张试试」按钮上的花费才准(不是 Opus 要扣 Anlas)
-      if (r.ok && kind === 'novelai') void store.checkAccount(c.id);
+      // 官方 NovelAI 连上了:查一下账户,「画一张试试」按钮上的花费才准(不是 Opus 要扣 Anlas)。NAI 中转查不了账户
+      if (r.ok && kind === 'novelai' && !c.base_url) void store.checkAccount(c.id);
       // 连上了:名字照查到的改一下(NovelAI 带上档位);玩家自己改过就不动
       const auto = autoName(kind, c.base_url, r.ok ? r.message : null);
       if (!named && auto !== c.name) {

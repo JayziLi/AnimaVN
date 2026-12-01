@@ -58,7 +58,12 @@ def load(db: Session, conn_id: str) -> ImageConnection:
 
 
 def first_novelai(db: Session) -> ImageConnection | None:
-    q = select(ImageConnection).where(ImageConnection.kind == "novelai").order_by(ImageConnection.created_at)
+    """第一条官方 NovelAI 连接(没填地址的)。老前端、旧 token 搬家这些都是官方 token 的事,填了地址的中转连接不算"""
+    q = (
+        select(ImageConnection)
+        .where(ImageConnection.kind == "novelai", ImageConnection.base_url.is_(None))
+        .order_by(ImageConnection.created_at)
+    )
     return db.scalars(q).first()
 
 

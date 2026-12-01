@@ -300,8 +300,13 @@ def build_body(r: Request) -> dict:
     return {"input": r.prompt, "model": r.model, "action": "generate", "parameters": params}
 
 
-def _explain(status: int, text: str) -> str:
+def _explain(status: int, text: str, host: str = HOST) -> str:
     low = text.lower()
+    if host != HOST:
+        # 中转站:官方那几句(Anlas、Cloudflare、一个号一次一张)不一定对,原样给原文
+        if status in (401, 403):
+            return f"中转站说 key 不对或没权限({status}):{text[:200]}"
+        return f"中转站回了 {status}:{text[:200]}"
     if status == 401:
         return "NovelAI token 无效或过期了,到插件页重新填"
     if status == 402:
@@ -313,13 +318,19 @@ def _explain(status: int, text: str) -> str:
     return f"NovelAI 回了 {status}:{text[:200]}"
 
 
+IMAGE_MAGIC = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"RIFF")
+
+
 def unzip_png(raw: bytes) -> bytes:
+    """官方回的是压缩包,里面一张 PNG;有的中转站直接回图片(PNG / JPEG / WebP),原样用"""
+    if raw.startswith(IMAGE_MAGIC) and not (raw.startswith(b"RIFF") and raw[8:12] != b"WEBP"):
+        return raw
     try:
         with zipfile.ZipFile(io.BytesIO(raw)) as z:
             name = next(n for n in z.namelist() if n.lower().endswith(".png") and not n.startswith("__MACOSX"))
             return z.read(name)
     except (zipfile.BadZipFile, StopIteration) as e:
-        raise NaiError(502, "NovelAI 回的不是图片压缩包") from e
+        raise NaiError(502, "回的不是图片,也不是图片压缩包") from e
 
 
 async def _send(
@@ -331,9 +342,9 @@ async def _send(
                 method, host + path, json=body, headers={**_HEADERS, "Authorization": f"Bearer {token}"}, timeout=timeout
             )
         except httpx.TimeoutException as e:
-            raise NaiError(504, "NovelAI 超时没回") from e
+            raise NaiError(504, "NovelAI 超时没回" if host == HOST else f"{host} 超时没回") from e
         except httpx.HTTPError as e:
-            raise NaiError(503, f"连不上 NovelAI:{e}") from e
+            raise NaiError(503, f"连不上 NovelAI:{e}" if host == HOST else f"连不上 {host}:{e}") from e
 
 
 async def generate(
@@ -355,7 +366,7 @@ async def generate(
             if r.status_code in RETRY_CODES and i < tries - 1:
                 await asyncio.sleep(wait)
                 continue
-            raise NaiError(r.status_code, _explain(r.status_code, r.text))
+            raise NaiError(r.status_code, _explain(r.status_code, r.text, host))
     raise NaiError(502, "NovelAI 没画出来")  # 走不到这里
 
 
@@ -363,7 +374,7 @@ async def account(token: str, host: str = HOST) -> dict:
     """账户:等级(3 = Opus)、Anlas、V5 免费额度还剩百分之几、下一个百分点还要几秒"""
     r = await _send("GET", "/user/subscription", token, timeout=20.0, host=host)
     if r.status_code != 200:
-        raise NaiError(r.status_code, _explain(r.status_code, r.text))
+        raise NaiError(r.status_code, _explain(r.status_code, r.text, host))
     s = r.json()
     steps = s.get("trainingStepsLeft") or {}
     usage = s.get("usage") or {}

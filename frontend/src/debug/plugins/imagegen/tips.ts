@@ -19,7 +19,7 @@ export const IG_TIPS = {
   player: '第三人称时给指导模型当参考，它按剧情写你这一刻的样子。',
   player_outfit: '平时穿的，给指导模型当参考。',
   nai: 'Opus 免费范围：尺寸不超过 1024×1024，步数不超过 28 步。',
-  token: '登录 novelai.net 后，点左下角设置 → Account → Get Persistent API Token。只存在你电脑本地，不会显示出来。',
+  token: '官方：登录 novelai.net 后，点左下角设置 → Account → Get Persistent API Token，地址留空。NAI 中转站：地址和 key 都填中转站给的。只存在你电脑本地，不会显示出来。',
   writer: '负责看剧情写画面、自动出图时判断画不画的模型。用便宜又快的就行（比如 deepseek-flash 约 2.5 秒，deepseek-v4-pro 要 4–19 秒），关掉思考会快很多。',
   writerModel: '和左上「模型」窗口改的是同一个：改的是这条连接本身，用这条连接聊天也会跟着换。',
   thinking: '关不掉思考的模型，会自动按连接里它自己的设置来。',

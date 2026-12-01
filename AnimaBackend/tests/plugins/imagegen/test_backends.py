@@ -89,3 +89,64 @@ def test_check_reads_the_subscription(monkeypatch):
 
     monkeypatch.setattr(nai, "account", account)
     assert asyncio.run(novelai.check(CONN)) == "Opus · Anlas 1200"
+
+
+# ── 照搬 NovelAI 接口的中转站(连接填了地址) ──
+
+RELAY = Conn(id="c3", name="NAI 中转", kind="novelai", base_url="https://nai-relay.example", api_key="sk-relay")
+PNG_RAW = b"\x89PNG\r\n\x1a\n" + b"x" * 32
+JPEG_RAW = b"\xff\xd8\xff\xe0" + b"x" * 32
+
+
+def test_a_relay_that_sends_the_picture_itself_instead_of_a_zip_still_works():
+    assert nai.unzip_png(zipped_png()) == b"PNGDATA"
+    assert nai.unzip_png(PNG_RAW) == PNG_RAW
+    assert nai.unzip_png(JPEG_RAW) == JPEG_RAW
+    with pytest.raises(nai.NaiError) as e:
+        nai.unzip_png(b"<html>nope</html>")
+    assert "不是图片" in e.value.message
+
+
+def test_a_jpeg_from_a_relay_is_saved_as_jpeg(monkeypatch):
+    async def fake_generate(token, body, tries=3, wait=2.0, host=nai.HOST, on_start=None):
+        assert token == "sk-relay" and host == "https://nai-relay.example"
+        return JPEG_RAW
+
+    monkeypatch.setattr(nai, "generate", fake_generate)
+    assert asyncio.run(novelai.draw(RELAY, {})).mime == "image/jpeg"
+
+
+def test_a_relay_without_an_account_page_still_checks_out(monkeypatch):
+    async def no_account(token, host=nai.HOST):
+        raise nai.NaiError(404, "中转站回了 404:not found")
+
+    monkeypatch.setattr(nai, "account", no_account)
+    assert "测试出图" in asyncio.run(novelai.check(RELAY))
+    # 官方查不到账户还是连不上
+    with pytest.raises(BackendError):
+        asyncio.run(novelai.check(CONN))
+
+
+def test_a_relay_that_answers_with_a_web_page_still_checks_out(monkeypatch):
+    async def html(token, host=nai.HOST):
+        raise ValueError("Expecting value")
+
+    monkeypatch.setattr(nai, "account", html)
+    assert "测试出图" in asyncio.run(novelai.check(RELAY))
+
+
+@pytest.mark.parametrize("status", [401, 403, 503, 504])
+def test_a_relay_with_a_wrong_key_or_down_is_still_an_error(monkeypatch, status):
+    async def bad(token, host=nai.HOST):
+        raise nai.NaiError(status, "x")
+
+    monkeypatch.setattr(nai, "account", bad)
+    with pytest.raises(BackendError):
+        asyncio.run(novelai.check(RELAY))
+
+
+def test_relay_errors_do_not_talk_about_novelai_accounts():
+    relay = "https://nai-relay.example"
+    assert "中转站" in nai._explain(401, "invalid key", relay) and "invalid key" in nai._explain(401, "invalid key", relay)
+    assert "Anlas" not in nai._explain(402, "pay", relay)
+    assert "Anlas" in nai._explain(402, "pay")

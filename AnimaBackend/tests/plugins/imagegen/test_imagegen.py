@@ -969,3 +969,49 @@ def test_check_reads_the_subscription_and_reports_errors_as_text(client: TestCli
     monkeypatch.setattr(nai, "account", bad)
     r = client.post(f"/api/imagegen/connections/{c['id']}/check").json()
     assert r["ok"] is False and "token" in r["message"]
+
+
+# ── 照搬 NovelAI 接口的中转站(NovelAI 连接填了地址) ──
+
+
+def test_a_relay_connection_never_gets_the_official_env_token(client: TestClient, fake_nai, monkeypatch):
+    # 环境变量里是官方 token,不能发给别人的服务器
+    monkeypatch.setenv("NOVELAI_TOKEN", "pst-env")
+    c = client.post("/api/imagegen/connections", json={"kind": "novelai", "base_url": "https://nai-relay.example"}).json()
+    r = client.post("/api/imagegen/generate", json=generate_payload(connection_id=c["id"]))
+    assert r.status_code == 400 and "中转站给的 key" in r.json()["detail"]
+    assert fake_nai == []
+    check = client.post(f"/api/imagegen/connections/{c['id']}/check").json()
+    assert check["ok"] is False and "中转站给的 key" in check["message"]
+
+
+def test_a_relay_connection_draws_with_its_own_key_at_its_own_address(client: TestClient, monkeypatch):
+    seen = {}
+
+    async def generate(token, body, tries=3, wait=2.0, host=nai.HOST, on_start=None):
+        seen.update(token=token, host=host, model=body["model"])
+        return png_bytes()
+
+    monkeypatch.setattr(nai, "generate", generate)
+    c = client.post(
+        "/api/imagegen/connections", json={"kind": "novelai", "base_url": "https://nai-relay.example/", "api_key": "sk-relay"}
+    ).json()
+    r = client.post("/api/imagegen/generate", json=generate_payload(connection_id=c["id"]))
+    assert r.status_code == 200, r.text
+    assert seen["token"] == "sk-relay" and seen["host"] == "https://nai-relay.example"
+    # 还是 NovelAI 的画法:标签、角色提示词
+    assert r.json()["prompt"].startswith("1girl, solo, riverbank")
+
+
+def test_a_relay_is_not_held_to_the_opus_free_range(client: TestClient, fake_nai):
+    c = client.post(
+        "/api/imagegen/connections", json={"kind": "novelai", "base_url": "https://nai-relay.example", "api_key": "sk-relay"}
+    ).json()
+    r = client.post("/api/imagegen/generate", json=generate_payload(connection_id=c["id"], width=1536, height=1024))
+    assert r.status_code == 200, r.text
+
+
+def test_the_old_token_page_ignores_relay_connections(client: TestClient, monkeypatch):
+    monkeypatch.delenv("NOVELAI_TOKEN", raising=False)
+    client.post("/api/imagegen/connections", json={"kind": "novelai", "base_url": "https://nai-relay.example", "api_key": "sk-relay"})
+    assert client.get("/api/imagegen/status").json() == {"has_token": False, "source": None}

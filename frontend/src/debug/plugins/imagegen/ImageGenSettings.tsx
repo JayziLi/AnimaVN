@@ -44,7 +44,7 @@ import { IG_TIPS } from './tips';
 import { ConsoleTips } from './consoleTips';
 import { ConnPage } from './ConnPage';
 import { AddConnDialog, TrialDialog } from './dialogs';
-import { connectionText, connOption, costPending, modelOf, moreSummary, novelaiCost, qualityChoices, relaySizes, sdMoreSummary, sentSize, timingText, trialCost } from './connModel';
+import { connectionText, connOption, costPending, isNaiRelay, modelOf, moreSummary, novelaiCost, qualityChoices, relaySizes, sdMoreSummary, sentSize, timingText, trialCost } from './connModel';
 import { RelayModelPick } from './RelayParts';
 import { LoraRow, SdModelRow, SdSamplerRows } from './SdParts';
 import { useSdOptions } from './useSdOptions';
@@ -185,7 +185,9 @@ function PicturePage({
 }) {
   const { config, changeConfig: set, prefs, defaults, conn } = store;
   const nai = conn?.kind === 'novelai';
-  const naiId = nai && conn ? conn.id : null;
+  // NAI 中转(NovelAI 连接填了地址):画法照 NovelAI,但查不了账户、不按 Opus 免费范围算钱
+  const naiRelay = Boolean(conn && isNaiRelay(conn));
+  const naiId = nai && conn && !naiRelay ? conn.id : null;
   const account = conn ? store.accounts[conn.id] : undefined;
   const accountError = conn ? store.accountErrors[conn.id] : undefined;
   const v5 = !isV45(config.model);
@@ -421,11 +423,13 @@ function PicturePage({
                   </Row>
                 </>
               )}
-              <Row label="扣费" tip={IG_TIPS.nai}>
-                <Toggle checked={config.allowPaid} onChange={(v) => set({ ...config, allowPaid: v })}>
-                  允许超出免费范围(每张扣 Anlas)
-                </Toggle>
-              </Row>
+              {!naiRelay && (
+                <Row label="扣费" tip={IG_TIPS.nai}>
+                  <Toggle checked={config.allowPaid} onChange={(v) => set({ ...config, allowPaid: v })}>
+                    允许超出免费范围(每张扣 Anlas)
+                  </Toggle>
+                </Row>
+              )}
             </>
           )}
         </details>
@@ -443,7 +447,7 @@ function PicturePage({
           {last && last.ms > 0 && <span className="vn-set-note">上次 {(last.ms / 1000).toFixed(1)} 秒</span>}
         </div>
       )}
-      {nai && (
+      {nai && !naiRelay && (
         <>
           <div className={`ig-cost${total > 0 ? ' paid' : ''}`}>
             <span>

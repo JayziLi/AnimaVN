@@ -10,7 +10,7 @@ import { useEffect, useState } from 'react';
 import { Tip } from '../../components/drawer/Tip';
 import { ConnectionCards, ModelSelect } from '../../vn/ModelWindow';
 import type { ImageConn } from './api';
-import { accountText, addressText, checkText, connPatch, keyHint, KIND_FIELDS, KIND_NAMES, urlChanged } from './connModel';
+import { accountText, addressText, checkText, connPatch, isNaiRelay, keyHint, KIND_FIELDS, KIND_NAMES, urlChanged } from './connModel';
 import { RelayFields } from './RelayParts';
 import { IG_TIPS } from './tips';
 import { DeleteTwice, Group, Row, Seg } from './ui';
@@ -159,7 +159,8 @@ function ConnCard({
   open: boolean;
   onToggle: () => void;
 }) {
-  const novelai = conn.kind === 'novelai';
+  // 官方 NovelAI 查额度;填了地址的 NAI 中转查不了账户,和别的种类一样查连接
+  const novelai = conn.kind === 'novelai' && !isNaiRelay(conn);
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<{ ok: boolean; text: string } | null>(null);
   const account = store.accounts[conn.id];

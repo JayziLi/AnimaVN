@@ -37,7 +37,16 @@
 ## 接 NovelAI
 
 1. 登录 [novelai.net](https://novelai.net)，左下角设置 → Account → Get Persistent API Token，复制那串 `pst-` 开头的字。这就是你的 token，别发给别人
-2. 游戏里打开菜单 → 设置 → 最后一页「AI 生图」→ 连接 → 加一条连接，选 NovelAI，贴上 token，点「连接」。能看到你的订阅档位，就说明接上了
+2. 游戏里打开菜单 → 设置 → 最后一页「AI 生图」→ 连接 → 加一条连接，选 NovelAI，地址留空，贴上 token，点「连接」。能看到你的订阅档位，就说明接上了
+
+### 用 NovelAI 的中转站
+
+中转站说它和 NovelAI 官方接口一样（出图地址是 `/ai/generate-image`）的，这样接：
+
+1. 加一条连接，选 **NovelAI**（不是「中转站」），地址填中转站给的地址（比如 `https://它的地址`，不带 `/ai/generate-image`），Token 填中转站给的 key，点「连接」
+2. 中转站一般查不到订阅档位，显示「中转站查不到账户」也没关系，到「画面」页点「测试出图」，能出图就接好了
+
+花费按中转站的价格算，不受 Opus 免费范围的限制。
 
 ## 接中转站
 

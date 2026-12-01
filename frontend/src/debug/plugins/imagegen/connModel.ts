@@ -23,13 +23,19 @@ import type { ImageSetup } from './setup';
 export const KIND_NAMES: Record<ConnKind, string> = { novelai: 'NovelAI', sdapi: '本地 SD', openai: '中转站' };
 /** 加一条连接小窗里三种的顺序,和每种下面那行小字(效果图 2) */
 export const KIND_ORDER: readonly ConnKind[] = ['openai', 'novelai', 'sdapi'];
-export const KIND_HINTS: Record<ConnKind, string> = { openai: 'OpenAI 兼容接口', novelai: '官方', sdapi: 'A1111 · Forge' };
-/** 每种要填什么(设计第 2 节的表);NovelAI 不填地址 = 官方 */
-export const KIND_FIELDS: Record<ConnKind, { url: boolean; urlPlaceholder: string; key: string; keyPlaceholder: string }> = {
-  openai: { url: true, urlPlaceholder: 'https://你的中转站/v1', key: 'Key', keyPlaceholder: 'sk-…' },
-  novelai: { url: false, urlPlaceholder: '', key: 'Token', keyPlaceholder: 'pst- 开头的那串' },
-  sdapi: { url: true, urlPlaceholder: 'http://地址:7860', key: '用户:密码', keyPlaceholder: '可不填' },
+export const KIND_HINTS: Record<ConnKind, string> = { openai: 'OpenAI 兼容接口', novelai: '官方或 NAI 中转', sdapi: 'A1111 · Forge' };
+/**
+ * 每种要填什么(设计第 2 节的表)。urlOptional = 地址可以不填:NovelAI 不填 = 官方,
+ * 填了 = 照搬 NovelAI 接口的中转站(同样的出图接口,key 是中转站给的;12-01 群友反映中转的 NAI 接不进来)
+ */
+export const KIND_FIELDS: Record<ConnKind, { url: boolean; urlOptional: boolean; urlPlaceholder: string; key: string; keyPlaceholder: string }> = {
+  openai: { url: true, urlOptional: false, urlPlaceholder: 'https://你的中转站/v1', key: 'Key', keyPlaceholder: 'sk-…' },
+  novelai: { url: true, urlOptional: true, urlPlaceholder: '留空 = 官方;中转站填它给的地址', key: 'Token', keyPlaceholder: 'pst- 开头的 token,或中转站给的 key' },
+  sdapi: { url: true, urlOptional: false, urlPlaceholder: 'http://地址:7860', key: '用户:密码', keyPlaceholder: '可不填' },
 };
+
+/** 填了地址的 NovelAI 连接 = NAI 中转:画法和官方一样,但查不了账户、不按 Opus 免费范围算钱 */
+export const isNaiRelay = (c: Pick<ImageConn, 'kind' | 'base_url'>): boolean => c.kind === 'novelai' && Boolean(c.base_url);
 /** 「找一找」试的本机地址(A1111、Forge 默认的端口) */
 export const LOCAL_SD = 'http://127.0.0.1:7860';
 /** 能真出图的连接种类。不在这里的能加、能查(后端回「这种连接还不能用」),画面页、画笔说「这种连接还不能出图」 */
@@ -90,7 +96,7 @@ export function tidyUrl(v: string): string | null {
   return v.trim().replace(/\/+$/, '') || null;
 }
 
-/** 输入框里的地址和存着的不一样(NovelAI 没有地址这一项) */
+/** 输入框里的地址和存着的不一样 */
 export function urlChanged(conn: Pick<ImageConn, 'kind' | 'base_url'>, url: string): boolean {
   return KIND_FIELDS[conn.kind].url && tidyUrl(url) !== conn.base_url;
 }
@@ -130,8 +136,12 @@ function hostOf(url: string | null): string {
   }
 }
 
-/** 连上后自动起的名字(玩家能改):「NovelAI · Opus」「本地 SD · 本机」「中转 · api.example.com」 */
+/** 连上后自动起的名字(玩家能改):「NovelAI · Opus」「NovelAI 中转 · nai.example.com」「本地 SD · 本机」「中转 · api.example.com」 */
 export function autoName(kind: ConnKind, baseUrl: string | null, checkMessage: string | null): string {
+  if (kind === 'novelai' && baseUrl) {
+    const host = hostOf(baseUrl);
+    return host ? `NovelAI 中转 · ${host}` : 'NovelAI 中转';
+  }
   if (kind === 'novelai') {
     // 查连接回的是「Opus · Anlas 1200」,没在订阅时档位后面带「(没有在订阅)」
     const tier = (checkMessage ?? '').split(' · ')[0].replace(/[(（].*$/, '').trim();
@@ -192,13 +202,14 @@ export function costText(kind: ConnKind, anlas: number): string {
  * 没选卡时测试出图不带参考图);本地 SD 写「本地」;中转按中转站计费
  */
 export function trialCost(
-  conn: Pick<ImageConn, 'kind'>,
+  conn: Pick<ImageConn, 'kind' | 'base_url'>,
   config: ImageGenConfig,
   prefs: CardImagePrefs,
   account: NaiAccount | undefined,
   hasCard: boolean,
   screen: { width: number; height: number },
 ): string {
+  if (isNaiRelay(conn)) return costText('openai', 0);
   if (conn.kind !== 'novelai') return costText(conn.kind, 0);
   const size = sentSize(conn.kind, sizeOf(config, config.size, screen));
   const opus = account ? account.tier === 3 : true;
@@ -207,14 +218,14 @@ export function trialCost(
 
 /**
  * NovelAI 的账户还在查:这时按钮上的花费是按 Opus 猜的,别的档位点下去可能要扣钱,先别让点。
- * 查到了、查不到(那行写着「按 Opus 算」)、别的种类都不用等
+ * 查到了、查不到(那行写着「按 Opus 算」)、NAI 中转(不查账户)、别的种类都不用等
  */
 export function costPending(
-  conn: Pick<ImageConn, 'id' | 'kind'>,
+  conn: Pick<ImageConn, 'id' | 'kind' | 'base_url'>,
   accounts: Readonly<Record<string, NaiAccount>>,
   errors: Readonly<Record<string, string>>,
 ): boolean {
-  return conn.kind === 'novelai' && !accounts[conn.id] && errors[conn.id] === undefined;
+  return conn.kind === 'novelai' && !isNaiRelay(conn) && !accounts[conn.id] && errors[conn.id] === undefined;
 }
 
 /** 画面页下拉里的一条:自动起的名字里看得出种类,自己起的名字后面带上种类(效果图 3) */

@@ -1,10 +1,14 @@
 """NovelAI 后端:包一层 nai.py。请求体还是 api.py 照老规矩拼(nai.build_body),老卡画出来逐字节不变;
-这里只管用哪个地址、排队用时、错误原文"""
+这里只管用哪个地址、排队用时、错误原文。
+
+地址没填 = 官方;填了 = 照搬 NovelAI 接口的中转站(同样的 /ai/generate-image,key 是中转站给的)。
+中转站大多查不了账户,查连接时查不到不算连不上;有的直接回图片不打包(nai.unzip_png 两种都认)"""
 
 from __future__ import annotations
 
 import time
 
+from app.assets.common import sniff_image_mime
 from app.plugins.imagegen import nai
 from app.plugins.imagegen.backends.base import BackendError, Conn, Result, Timing
 
@@ -26,7 +30,7 @@ async def draw(conn: Conn, body: dict) -> Result:
     done = time.perf_counter()
     start = began[0] if began else asked
     timing = Timing(queue_ms=round((start - asked) * 1000), draw_ms=round((done - start) * 1000))
-    return Result(data=png, mime="image/png", timing=timing, sent=body.get("parameters") or {})
+    return Result(data=png, mime=sniff_image_mime(png) or "image/png", timing=timing, sent=body.get("parameters") or {})
 
 
 async def check(conn: Conn) -> str:
@@ -34,7 +38,15 @@ async def check(conn: Conn) -> str:
     try:
         a = await nai.account(conn.api_key, host=_host(conn))
     except nai.NaiError as e:
+        # 中转站:key 不对、连不上、超时照样报错;别的(没有这个接口、回的不是账户)不算连不上,能不能画要测试出图才知道
+        if conn.base_url and e.status not in (401, 403, 503, 504):
+            return "中转站查不到账户,能不能画点「测试出图」试试"
         raise BackendError(502, e.message) from e
+    except (ValueError, AttributeError, TypeError):
+        # 回了 200 但不是 JSON(中转站的网页之类)
+        if conn.base_url:
+            return "中转站查不到账户,能不能画点「测试出图」试试"
+        raise BackendError(502, "NovelAI 回的账户信息看不懂") from None
     tier = TIERS.get(a.get("tier"), f"档位 {a.get('tier')}")
     if not a.get("active"):
         tier += "(没有在订阅)"

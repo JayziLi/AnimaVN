@@ -88,11 +88,17 @@ def token_source(db: Session) -> tuple[str | None, str | None]:
     return (value, "settings") if value else (None, None)
 
 
+def has_token(c: ImageConnection) -> bool:
+    """这条 NovelAI 连接有没有能用的 token:自己的 key;官方连接没填时还能用环境变量"""
+    return bool((c.api_key or "").strip() or (not c.base_url and os.environ.get(TOKEN_ENV, "").strip()))
+
+
 def connection_token(c: ImageConnection) -> str:
-    """指定了 NovelAI 连接:用它自己的 key,没填用环境变量"""
-    token = (c.api_key or "").strip() or os.environ.get(TOKEN_ENV, "").strip()
+    """指定了 NovelAI 连接:用它自己的 key。官方连接没填用环境变量;填了地址的中转连接只用它自己的 key,
+    环境变量里的是官方 token,不能发给别人的服务器"""
+    token = (c.api_key or "").strip() or ("" if c.base_url else os.environ.get(TOKEN_ENV, "").strip())
     if not token:
-        raise HTTPException(400, f"「{c.name}」还没填 NovelAI token")
+        raise HTTPException(400, f"「{c.name}」还没填" + ("中转站给的 key" if c.base_url else " NovelAI token"))
     return token
 
 
@@ -521,7 +527,8 @@ async def _draw(req: GenerateIn, db: Session) -> _Drawn:
         raise HTTPException(400, "宽和高要是 64 的倍数")
     if req.sampler not in nai.SAMPLERS:
         raise HTTPException(400, f"不认识的采样器 {req.sampler}")
-    if not req.allow_paid and not nai.is_free(req.width, req.height, req.steps):
+    # 免费范围是官方 Opus 订阅的规矩;走中转(填了地址)按中转站自己的计费,不拦
+    if not conn.base_url and not req.allow_paid and not nai.is_free(req.width, req.height, req.steps):
         raise HTTPException(
             400,
             f"{req.width}×{req.height}、{req.steps} 步超出了 Opus 的免费范围(面积不超过 1024×1024、不超过 28 步),"
@@ -685,8 +692,8 @@ async def check(conn_id: str, db: Session = Depends(get_db)):
     c = conns.load(db, conn_id)
     if not registry.drawable(c.kind):
         return CheckOut(ok=False, message="这种连接还不能用", ms=0)
-    if c.kind == "novelai" and not ((c.api_key or "").strip() or os.environ.get(TOKEN_ENV, "").strip()):
-        return CheckOut(ok=False, message="还没填 NovelAI token", ms=0)
+    if c.kind == "novelai" and not has_token(c):
+        return CheckOut(ok=False, message="还没填中转站给的 key" if c.base_url else "还没填 NovelAI token", ms=0)
     conn = _conn_values(c)
     started = time.perf_counter()
     try:
@@ -702,7 +709,7 @@ async def connection_options(conn_id: str, db: Session = Depends(get_db)):
     c = conns.load(db, conn_id)
     if not registry.drawable(c.kind):
         return {}
-    if c.kind == "novelai" and not ((c.api_key or "").strip() or os.environ.get(TOKEN_ENV, "").strip()):
+    if c.kind == "novelai" and not has_token(c):
         return await novelai.options(Conn(id=c.id, name=c.name, kind=c.kind, base_url=c.base_url, api_key=""))
     try:
         return await registry.backend_of(c.kind).options(_conn_values(c))
