@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import type { JevDefaults, JevKeyStatus } from '../lib/api';
+import type { DecisionProvider, JevDefaults, JevKeyStatus } from '../lib/api';
 import type { TagMode } from '../plugins/common';
 import type { JevKind, JevKinds, JevPluginConfig } from '../plugins/jev';
 import type { JevStats, JevTrial } from '../plugins/jevRun';
@@ -20,6 +20,7 @@ export interface JevControls {
   config: JevPluginConfig;
   onChangeConfig: (next: JevPluginConfig) => void;
   keyStatus: JevKeyStatus | null;
+  onSaveProvider?: (provider: DecisionProvider) => Promise<void>;
   onSaveKey: (key: string) => Promise<void>;
   /** 地址和模型名(走中转时填);空串 = 用官方的 */
   onSaveEndpoint: (url: string, model: string) => Promise<void>;

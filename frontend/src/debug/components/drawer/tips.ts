@@ -64,7 +64,8 @@ export const TIPS = {
   records_source: '你改的：你手动定的。Jev 判的、模型猜的：自动记下的，都能改。',
   guess_button: '记录里没这个词。点一下让本地小模型猜，只看结果，不记下来。',
   // —— 以下是第 2 步新加的草稿,还没让 Gemini 改写 ——
-  jev_page: 'LLM 只负责写正文。选了「Jev 标」的项，会由 Jev（TypeSafe 的判断模型）逐句判断并补上标签。这里是 Jev 唯一的设置页。',
+  jev_page: 'LLM 只负责写正文。选了「Jev 标」的项，会由判断模型逐句判断并补上标签。这里是唯一设置页，可在「连接」里切换 Jev 或 Google Decision。',
+  jev_provider: '选择判断模型提供方：Jev（TypeSafe，延迟更低）或 Google Decision（gemini-decision-1，可用 Google AI Studio 免费额度，但受 Google 安全审查限制）。',
   // Jev 页每行原来写在下面的说明(第 2 步 E1),原文照搬;带地址、模型名的那两条后面由页面接上默认值
   jev_url: '用中转就填中转给的地址，发送格式不变；空着 = 官方的 ',
   jev_key: '只保存在后台，填好后没法再查看。',

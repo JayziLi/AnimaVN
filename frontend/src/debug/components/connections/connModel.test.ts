@@ -30,6 +30,11 @@ describe('jevLine', () => {
     expect(jevLine(st({ has_key: true, source: 'settings' }))).toEqual({ tone: 'ok', text: '已填 key' });
     expect(jevLine(st({ has_key: true, url_source: 'default' }))).toEqual({ tone: 'ok', text: '已填 key' });
     expect(jevLine(st({ has_key: true, url_source: 'settings' }))).toEqual({ tone: 'ok', text: '已填 key · 走中转' });
+    expect(jevLine(st({ provider: 'google', has_key: false }))).toEqual({ tone: 'missing', text: 'Google Decision · 还没填 key' });
+    expect(jevLine(st({ provider: 'google', has_key: true, source: 'settings' }))).toEqual({
+      tone: 'ok',
+      text: 'Google Decision · 已填 key',
+    });
   });
 });
 

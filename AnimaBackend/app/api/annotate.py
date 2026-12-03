@@ -5,7 +5,7 @@
 """
 
 from dataclasses import replace
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, StringConstraints, model_validator
@@ -173,33 +173,48 @@ class StatusOut(BaseModel):
     model_source: str = "default"
     default_url: str = jev.JEV_URL
     default_model: str = jev.MODEL
+    provider: jev.Provider = jev.DEFAULT_PROVIDER
+    provider_source: str = "default"
+
+
+class ProviderIn(BaseModel):
+    provider: jev.Provider
 
 
 class EndpointIn(BaseModel):
     # 空串 = 用官方的
     url: Annotated[str, StringConstraints(max_length=500)] = ""
     model: Annotated[str, StringConstraints(max_length=100)] = ""
+    provider: jev.Provider | None = None
 
 
 class KeyIn(BaseModel):
     key: Annotated[str, StringConstraints(max_length=500)]
+    provider: jev.Provider | None = None
 
 
 def _choices(items: list[ChoiceIn]) -> list[Choice]:
     return [Choice(c.label, tuple(c.aliases), c.description) for c in items]
 
 
+def _missing_key_message(provider: jev.Provider) -> str:
+    name = "Google Decision" if provider == "google" else "Jev"
+    return f"还没设 {name} 的 key(插件抽屉「Jev 标注」页里填)"
+
+
 async def _ask(db: Session, state, questions: dict) -> jev.Answer:
-    """用 Jev 页里设的地址、模型名和 key 问一次,回来以后记用量;没 key 回 503,出错按 JevError 回"""
-    key, _ = jev.key_source(db)
+    """用当前提供方的地址、模型名和 key 问一次,回来以后记用量;没 key 回 503,出错按 JevError 回"""
+    provider, _ = jev.provider_source(db)
+    key, _ = jev.key_source(db, provider)
     if not key:
-        raise HTTPException(503, "还没设 Jev 的 key(插件抽屉「Jev 标注」页里填)")
-    ep = jev.endpoint(db)
+        raise HTTPException(503, _missing_key_message(provider))
+    ep = jev.endpoint(db, provider)
     try:
-        answer = await jev.ask(key, state, questions, ep.url, ep.model)
+        answer = await jev.ask(key, state, questions, ep.url, ep.model, provider=provider)
     except jev.JevError as e:
         raise HTTPException(e.status, e.message) from e
-    usage.record(db, answer.sent, answer.tokens * answer.sent)
+    if answer.sent:
+        usage.record(db, answer.sent, answer.tokens * answer.sent)
     return answer
 
 
@@ -235,9 +250,10 @@ def _input(req: AnnotateRequest) -> AnnotateInput:
 
 @router.post("/lines", response_model=AnnotateResponse)
 async def annotate_lines(req: AnnotateRequest, db: Session = Depends(get_db)):
-    key, _ = jev.key_source(db)
+    provider, _ = jev.provider_source(db)
+    key, _ = jev.key_source(db, provider)
     if not key:
-        raise HTTPException(503, "还没设 Jev 的 key(插件抽屉「Jev 标注」页里填)")
+        raise HTTPException(503, _missing_key_message(provider))
     inp = _input(req)
     state, questions = build_request(inp)
     answers, tokens, ms = {}, 0, 0
@@ -303,17 +319,20 @@ async def try_key(db: Session = Depends(get_db)):
 
 @router.post("/warmup", status_code=204)
 async def warmup(db: Session = Depends(get_db)):
-    """玩家发消息时叫一声:LLM 还在想的时候先把到 Jev 的连接连好"""
-    key, _ = jev.key_source(db)
+    """玩家发消息时叫一声:LLM 还在想的时候先把到判断服务的连接连好"""
+    provider, _ = jev.provider_source(db)
+    key, _ = jev.key_source(db, provider)
     if key:
-        await jev.warmup(jev.endpoint(db).url)
+        await jev.warmup(jev.endpoint(db, provider).url)
     return Response(status_code=204)
 
 
 @router.get("/status", response_model=StatusOut)
 def status(db: Session = Depends(get_db)):
-    key, source = jev.key_source(db)
-    ep = jev.endpoint(db)
+    provider, provider_source = jev.provider_source(db)
+    key, source = jev.key_source(db, provider)
+    ep = jev.endpoint(db, provider)
+    default_url, default_model = jev.default_endpoint(provider)
     return StatusOut(
         has_key=key is not None,
         source=source,
@@ -321,21 +340,34 @@ def status(db: Session = Depends(get_db)):
         model=ep.model,
         url_source=ep.url_source,
         model_source=ep.model_source,
+        default_url=default_url,
+        default_model=default_model,
+        provider=provider,
+        provider_source=provider_source,
     )
+
+
+@router.put("/provider", status_code=204)
+def put_provider(req: ProviderIn, db: Session = Depends(get_db)):
+    """切换判断模型提供方(jev / google);环境变量 DECISION_PROVIDER 设了的话以它为准"""
+    jev.save_provider(db, req.provider)
+    return Response(status_code=204)
 
 
 @router.put("/key", status_code=204)
 def put_key(req: KeyIn, db: Session = Depends(get_db)):
     """只能写、不能读;传空串就删掉"""
-    jev.save_key(db, req.key)
+    provider = req.provider or jev.provider_source(db)[0]
+    jev.save_key(db, req.key, provider)
     return Response(status_code=204)
 
 
 @router.put("/endpoint", status_code=204)
 def put_endpoint(req: EndpointIn, db: Session = Depends(get_db)):
-    """Jev 的地址和模型名(走中转时填);空串 = 用官方的。环境变量 JEV_BASE_URL / JEV_MODEL 设了的话以它为准"""
+    """判断服务的地址和模型名(走中转时填);空串 = 用官方的。环境变量设了的话以它为准"""
+    provider = req.provider or jev.provider_source(db)[0]
     try:
-        jev.save_endpoint(db, req.url, req.model)
+        jev.save_endpoint(db, req.url, req.model, provider)
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
     return Response(status_code=204)
