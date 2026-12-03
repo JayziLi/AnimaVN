@@ -50,6 +50,10 @@ def jev(monkeypatch) -> Iterator[FakeJev]:
         jev_client, "make_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(fake.handler))
     )
     monkeypatch.setattr(settings, "jev_api_key", None)
+    monkeypatch.setattr(settings, "decision_provider", None)
+    monkeypatch.setattr(settings, "google_decision_api_key", None)
+    monkeypatch.setattr(settings, "google_decision_base_url", None)
+    monkeypatch.setattr(settings, "google_decision_model", None)
     jev_client.reset()
     yield fake
     jev_client.reset()
@@ -498,4 +502,207 @@ def test_failed_calls_are_not_counted(client: TestClient, jev, with_key, day):
     jev.reply = httpx.Response(401, json={"error": "invalid key"})
     assert client.post("/api/annotate/lines", json={**PAYLOAD, "targets": [1]}).status_code == 502
     assert client.get("/api/annotate/usage").json()["today"] == {"requests": 0, "tokens": 0}
+
+
+# ---- Google Gemini Decisions API (gemini-decision-1) ----
+
+
+class FakeGoogleDecision:
+    """假装是 generativelanguage.googleapis.com/v1beta/decisions。"""
+
+    def __init__(self):
+        self.requests: list[httpx.Request] = []
+        self.answers: dict = {}
+        self.reply: httpx.Response | None = None
+
+    async def handler(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        if self.reply is not None:
+            return self.reply
+        if request.method == "GET":
+            return httpx.Response(404)
+        if request.url.path != "/v1beta/decisions":
+            return httpx.Response(404, json={"error": "not found"})
+        body = json.loads(request.content)
+        answers = {k: v for k, v in self.answers.items() if k in body["questions"]}
+        return httpx.Response(
+            200,
+            json={
+                "answers": answers,
+                "usage": {
+                    "total_input_tokens": 456,
+                    "input_tokens_by_modality": [{"modality": "text", "tokens": 456}],
+                    "total_output_tokens": 0,
+                    "total_tokens": 456,
+                },
+            },
+        )
+
+    def bodies(self) -> list[dict]:
+        return [json.loads(r.content) for r in self.requests if r.method == "POST"]
+
+
+@pytest.fixture
+def google_api(monkeypatch) -> Iterator[FakeGoogleDecision]:
+    fake = FakeGoogleDecision()
+    monkeypatch.setattr(
+        jev_client, "make_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(fake.handler))
+    )
+    monkeypatch.setattr(settings, "jev_api_key", None)
+    monkeypatch.setattr(settings, "decision_provider", None)
+    monkeypatch.setattr(settings, "google_decision_api_key", None)
+    monkeypatch.setattr(settings, "google_decision_base_url", None)
+    monkeypatch.setattr(settings, "google_decision_model", None)
+    jev_client.reset()
+    yield fake
+    jev_client.reset()
+
+
+def test_google_decision_provider_keeps_keys_and_endpoints_isolated(client: TestClient, google_api):
+    # 默认是 jev
+    init = client.get("/api/annotate/status").json()
+    assert init["provider"] == "jev"
+    assert init["provider_source"] == "default"
+    client.put("/api/annotate/key", json={"key": "jev-k"})
+
+    # 切到 google:不覆盖 Jev 的 key,且 Google 没填 key 时报 503
+    assert client.put("/api/annotate/provider", json={"provider": "google"}).status_code == 204
+    g_status = client.get("/api/annotate/status").json()
+    assert g_status["provider"] == "google"
+    assert g_status["provider_source"] == "settings"
+    assert g_status["has_key"] is False
+    assert g_status["default_url"] == "https://generativelanguage.googleapis.com/v1beta/decisions"
+    assert g_status["default_model"] == "gemini-decision-1"
+    assert client.post("/api/annotate/lines", json=PAYLOAD).status_code == 503
+
+    # 填 Google 的 key:secret.* 同样不能从通用设置读写
+    assert client.put("/api/annotate/key", json={"key": " AIza-test "}).status_code == 204
+    assert client.get("/api/settings/secret.google_decision_key").status_code == 400
+    assert client.put("/api/settings/secret.google_decision_key", json={"value": "x"}).status_code == 400
+    assert client.get("/api/annotate/status").json()["has_key"] is True
+
+    # 切回 jev 时原本的 jev key 还在
+    assert client.put("/api/annotate/provider", json={"provider": "jev"}).status_code == 204
+    assert client.get("/api/annotate/status").json()["has_key"] is True
+
+
+def test_google_decision_annotates_lines_and_handles_single_option_choice(client: TestClient, google_api, day):
+    client.put("/api/annotate/provider", json={"provider": "google"})
+    client.put("/api/annotate/key", json={"key": "AIza-test"})
+    google_api.answers = {
+        "bg1": choice("食堂", 0.92),
+        "bgm1": choice("不换", 0.88),
+        "s2": choice("char", 0.95),
+        "e2": choice("微笑", 0.74),
+    }
+
+    r = client.post("/api/annotate/lines", json=PAYLOAD)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["tokens"] == 456
+    assert body["lines"][0]["bg"] == "食堂"
+    assert body["lines"][1]["emotion"] == "微笑"
+
+    (req,) = [x for x in google_api.requests if x.method == "POST"]
+    assert req.headers["x-goog-api-key"] == "AIza-test"
+    assert "authorization" not in req.headers
+    sent = json.loads(req.content)
+    assert sent["model"] == "gemini-decision-1"
+    assert isinstance(sent["input"], str)
+    assert "state" not in sent
+    assert set(sent["questions"]) == {"bg1", "bgm1", "s2", "e2"}
+    assert client.get("/api/annotate/usage").json()["today"] == {"requests": 1, "tokens": 456}
+
+    # 只有 1 個表情選項時,不應送出 1-option choice(會讓 Google 400),本地直接以 1.0 判定
+    single_payload = {
+        **PAYLOAD,
+        "targets": [1],
+        "emotions": [{"label": "微笑"}],
+        "ask_speaker": False,
+    }
+    r2 = client.post("/api/annotate/lines", json=single_payload)
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["lines"][0]["emotion"] == "微笑"
+    assert r2.json()["lines"][0]["confidence"] == {"emotion": 1.0}
+    # 全部在本地完成,沒有多發請求
+    assert len(google_api.bodies()) == 1
+
+    # /test 端點在 Google Decision 下也能正常測試
+    assert client.post("/api/annotate/test").status_code == 200
+    assert len(google_api.bodies()) == 2
+
+
+def test_google_decision_reports_safety_blocks_and_auth_errors(client: TestClient, google_api, day):
+    client.put("/api/annotate/provider", json={"provider": "google"})
+    client.put("/api/annotate/key", json={"key": "AIza-test"})
+
+    # 1) HTTP 200 但被 prompt_feedback 攔截
+    google_api.reply = httpx.Response(200, json={"prompt_feedback": {"block_reason": "safety"}})
+    r1 = client.post("/api/annotate/lines", json={**PAYLOAD, "targets": [1]})
+    assert r1.status_code == 502
+    assert "安全" in r1.json()["detail"]
+
+    # 2) HTTP 400 safety
+    google_api.reply = httpx.Response(400, json={"error": {"code": "prohibited_content", "message": "blocked"}})
+    r2 = client.post("/api/annotate/lines", json={**PAYLOAD, "targets": [1]})
+    assert r2.status_code == 502
+    assert "prohibited_content" in r2.json()["detail"]
+
+    # 3) HTTP 429 限速
+    google_api.reply = httpx.Response(429, json={"error": {"message": "rate limit"}})
+    r3 = client.post("/api/annotate/lines", json={**PAYLOAD, "targets": [1]})
+    assert r3.status_code == 502
+    assert "429" in r3.json()["detail"]
+
+    # 4) HTTP 403 key 無效
+    google_api.reply = httpx.Response(403, json={"error": {"message": "API key not valid"}})
+    r4 = client.post("/api/annotate/lines", json={**PAYLOAD, "targets": [1]})
+    assert r4.status_code == 502
+    assert "key" in r4.json()["detail"]
+
+    assert client.get("/api/annotate/usage").json()["today"] == {"requests": 0, "tokens": 0}
+
+
+def test_google_decision_env_overrides(client: TestClient, google_api, monkeypatch):
+    monkeypatch.setattr(settings, "decision_provider", "google")
+    monkeypatch.setattr(settings, "google_decision_api_key", "env-g-key")
+    monkeypatch.setattr(settings, "google_decision_base_url", "https://proxy.example.com/v1beta/decisions")
+    monkeypatch.setattr(settings, "google_decision_model", "gemini-decision-1-exp")
+
+    st = client.get("/api/annotate/status").json()
+    assert st["provider"] == "google"
+    assert st["provider_source"] == "env"
+    assert st["has_key"] is True
+    assert st["source"] == "env"
+    assert st["url"] == "https://proxy.example.com/v1beta/decisions"
+    assert st["url_source"] == "env"
+    assert st["model"] == "gemini-decision-1-exp"
+    assert st["model_source"] == "env"
+
+
+def test_google_decision_relay_and_sk_keys_include_bearer_authorization(client: TestClient, google_api, day):
+    client.put("/api/annotate/provider", json={"provider": "google"})
+
+    # 1) 自訂中轉位址（例如 New API Task Plugin）：同時帶 x-goog-api-key 與 Authorization: Bearer
+    client.put("/api/annotate/key", json={"key": "relay-secret"})
+    client.put("/api/annotate/endpoint", json={"url": "https://newapi.example.com/v1beta/decisions"})
+    r1 = client.post("/api/annotate/test")
+    assert r1.status_code == 200, r1.text
+
+    # 2) 官方 host 但 key 以 sk- 開頭：同樣補上 Authorization: Bearer
+    client.put("/api/annotate/endpoint", json={"url": ""})
+    client.put("/api/annotate/key", json={"key": "sk-newapi-token"})
+    r2 = client.post("/api/annotate/test")
+    assert r2.status_code == 200, r2.text
+
+    posts = [r for r in google_api.requests if r.method == "POST"]
+    assert len(posts) == 2
+    assert posts[0].url == httpx.URL("https://newapi.example.com/v1beta/decisions")
+    assert posts[0].headers["x-goog-api-key"] == "relay-secret"
+    assert posts[0].headers["authorization"] == "Bearer relay-secret"
+    assert posts[1].url == httpx.URL("https://generativelanguage.googleapis.com/v1beta/decisions")
+    assert posts[1].headers["x-goog-api-key"] == "sk-newapi-token"
+    assert posts[1].headers["authorization"] == "Bearer sk-newapi-token"
+
+
 

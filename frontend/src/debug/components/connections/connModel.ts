@@ -69,9 +69,10 @@ export const BASE_URL_HINTS: Record<ApiType, string> = {
 /** Jev 一行的状态:点 + 字。status 为 null = 还在问后端 */
 export function jevLine(status: JevKeyStatus | null): { tone: 'ok' | 'missing' | 'wait'; text: string } {
   if (status === null) return { tone: 'wait', text: '正在问后端…' };
-  if (!status.has_key) return { tone: 'missing', text: '还没填 key' };
+  const prefix = status.provider === 'google' ? 'Google Decision · ' : '';
+  if (!status.has_key) return { tone: 'missing', text: `${prefix}还没填 key` };
   const relay = status.url_source && status.url_source !== 'default';
-  return { tone: 'ok', text: relay ? '已填 key · 走中转' : '已填 key' };
+  return { tone: 'ok', text: `${prefix}${relay ? '已填 key · 走中转' : '已填 key'}` };
 }
 
 /** 右栏测试结果。error 的 text 是后端原文(英文照旧,不翻) */

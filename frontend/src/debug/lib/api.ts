@@ -4,6 +4,9 @@ import type { AssemblyResult } from './assembler';
 import type { StoredChatMessage } from './chatEntry';
 import { saveResponse, type SavedFile } from './download';
 
+/** 判断模型提供方:TypeSafe Jev / Google Gemini Decision */
+export type DecisionProvider = 'jev' | 'google';
+
 /** 地址、模型名从哪来:环境变量 / Jev 页里填的 / 官方默认 */
 export type JevEndpointSource = 'env' | 'settings' | 'default';
 
@@ -17,6 +20,8 @@ export interface JevKeyStatus {
   model_source?: JevEndpointSource;
   default_url?: string;
   default_model?: string;
+  provider?: DecisionProvider;
+  provider_source?: JevEndpointSource;
 }
 
 /** Jev 用了多少:只数 token 不算钱(走中转的价格各不一样) */
@@ -786,13 +791,23 @@ export const debugApi = {
   /** 用现在的 key 问 Jev 一道小题:通了回耗时,不通抛出原因 */
   annotateTest: () => request<{ ms: number }>('/api/annotate/test', { method: 'POST' }),
 
-  /** 只能写、不能读;空串 = 删掉 */
-  setJevKey: (key: string) =>
-    request<void>('/api/annotate/key', { method: 'PUT', body: JSON.stringify({ key }) }),
+  /** 切换判断模型提供方(jev / google) */
+  setDecisionProvider: (provider: DecisionProvider) =>
+    request<void>('/api/annotate/provider', { method: 'PUT', body: JSON.stringify({ provider }) }),
 
-  /** Jev 的地址和模型名(走中转时填);空串 = 用官方的 */
-  setJevEndpoint: (url: string, model: string) =>
-    request<void>('/api/annotate/endpoint', { method: 'PUT', body: JSON.stringify({ url, model }) }),
+  /** 只能写、不能读;空串 = 删掉 */
+  setJevKey: (key: string, provider?: DecisionProvider) =>
+    request<void>('/api/annotate/key', {
+      method: 'PUT',
+      body: JSON.stringify(provider ? { key, provider } : { key }),
+    }),
+
+  /** 判断服务的地址和模型名(走中转时填);空串 = 用官方的 */
+  setJevEndpoint: (url: string, model: string, provider?: DecisionProvider) =>
+    request<void>('/api/annotate/endpoint', {
+      method: 'PUT',
+      body: JSON.stringify(provider ? { url, model, provider } : { url, model }),
+    }),
 
   /** 用了多少 token:今天、这 7 天、这个月、全部 */
   annotateUsage: () => request<JevUsage>('/api/annotate/usage'),

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { debugApi, type JevUsage } from '../lib/api';
+import { debugApi, type DecisionProvider, type JevUsage } from '../lib/api';
 import type { TagMode } from '../plugins/common';
 import {
   JEV_BEFORE_LINES,
@@ -101,11 +101,17 @@ export function JevPage({
   }, []);
   useEffect(loadUsage, [loadUsage, s]);
 
-  // ---- 地址、模型名、key 的草稿 ----
+  // ---- 提供方、地址、模型名、key 的草稿 ----
+  const provider: DecisionProvider = keyStatus?.provider ?? 'jev';
+  const providerName = provider === 'google' ? 'Google Decision' : 'Jev';
   const url = keyStatus?.url ?? '';
-  const defaultUrl = keyStatus?.default_url ?? 'https://api.typesafe.ai/v1/systemone';
+  const defaultUrl =
+    keyStatus?.default_url ??
+    (provider === 'google'
+      ? 'https://generativelanguage.googleapis.com/v1beta/decisions'
+      : 'https://api.typesafe.ai/v1/systemone');
   const model = keyStatus?.model ?? '';
-  const defaultModel = keyStatus?.default_model ?? 'jev-latest';
+  const defaultModel = keyStatus?.default_model ?? (provider === 'google' ? 'gemini-decision-1' : 'jev-latest');
   const [urlDraft, setUrlDraft] = useState<string | null>(null);
   const [modelDraft, setModelDraft] = useState<string | null>(null);
   const [keyDraft, setKeyDraft] = useState('');
@@ -113,6 +119,9 @@ export function JevPage({
   const modelShown = modelDraft ?? (keyStatus?.model_source === 'settings' ? model : '');
   const urlBad = urlShown.trim() !== '' && !looksLikeUrl(urlShown);
   const oldBackend = keyStatus !== null && keyStatus.url === undefined;
+  const urlEnv = provider === 'google' ? 'GOOGLE_DECISION_BASE_URL' : 'JEV_BASE_URL';
+  const keyEnv = provider === 'google' ? 'GOOGLE_DECISION_API_KEY' : 'JEV_API_KEY';
+  const modelEnv = provider === 'google' ? 'GOOGLE_DECISION_MODEL' : 'JEV_MODEL';
 
   const run = async (what: string, fn: () => Promise<void>) => {
     setBusy(what);
@@ -124,6 +133,17 @@ export function JevPage({
       setBusy(null);
     }
   };
+  const saveProvider = (next: DecisionProvider) =>
+    run('provider', async () => {
+      if (!jev.onSaveProvider) return;
+      await jev.onSaveProvider(next);
+      setUrlDraft(null);
+      setModelDraft(null);
+      setKeyDraft('');
+      setTested(null);
+      onTested(null);
+      notify('ok', `已切换为 ${next === 'google' ? 'Google Decision' : 'Jev'}`);
+    });
   const saveEndpoint = (nextUrl: string, nextModel: string) =>
     run('endpoint', async () => {
       await jev.onSaveEndpoint(nextUrl.trim(), nextModel.trim());
@@ -131,7 +151,7 @@ export function JevPage({
       setModelDraft(null);
       setTested(null);
       onTested(null);
-      notify('ok', '已保存 Jev 的地址');
+      notify('ok', `已保存 ${providerName} 的地址`);
     });
   const saveKey = (key: string) =>
     run('key', async () => {
@@ -139,7 +159,7 @@ export function JevPage({
       setKeyDraft('');
       setTested(null);
       onTested(null);
-      notify('ok', key ? 'Jev 的 key 已保存' : 'Jev 的 key 已删除');
+      notify('ok', key ? `${providerName} 的 key 已保存` : `${providerName} 的 key 已删除`);
     });
   const test = async () => {
     setBusy('test');
@@ -164,6 +184,42 @@ export function JevPage({
 
   const connRows = (
     <>
+      {jev.onSaveProvider && (
+        <SettingRow
+          label="提供方"
+          control={{
+            kind: 'custom',
+            render: () =>
+              keyStatus?.provider_source === 'env' ? (
+                <span className="jev-fixed">
+                  <code className="pl-code">{providerName}</code> 来自后端环境变量 DECISION_PROVIDER,这里改不了
+                </span>
+              ) : (
+                <div className="set-seg" role="radiogroup" aria-label="判断模型提供方">
+                  {(
+                    [
+                      ['jev', 'Jev (TypeSafe)'],
+                      ['google', 'Google Decision'],
+                    ] as const
+                  ).map(([id, title]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      role="radio"
+                      aria-checked={provider === id}
+                      className={provider === id ? 'on' : ''}
+                      disabled={busy !== null || oldBackend}
+                      onClick={() => provider !== id && void saveProvider(id)}
+                    >
+                      {title}
+                    </button>
+                  ))}
+                </div>
+              ),
+          }}
+          tip="jev_provider"
+        />
+      )}
       <SettingRow
         label="地址"
         control={{
@@ -171,14 +227,14 @@ export function JevPage({
           render: () =>
             keyStatus?.url_source === 'env' ? (
               <span className="jev-fixed">
-                <code className="pl-code">{url}</code> 来自后端环境变量 JEV_BASE_URL,这里改不了
+                <code className="pl-code">{url}</code> 来自后端环境变量 {urlEnv},这里改不了
               </span>
             ) : (
               <>
                 <input
                   className={`text-input set-text mono${urlBad ? ' bad' : ''}`}
                   type="text"
-                  aria-label="Jev 的地址"
+                  aria-label={`${providerName} 的地址`}
                   value={urlShown}
                   placeholder={defaultUrl}
                   disabled={oldBackend}
@@ -211,15 +267,21 @@ export function JevPage({
           kind: 'custom',
           render: () =>
             keyStatus?.source === 'env' ? (
-              <span className="jev-fixed">key 来自后端环境变量 JEV_API_KEY,这里改不了</span>
+              <span className="jev-fixed">key 来自后端环境变量 {keyEnv},这里改不了</span>
             ) : (
               <>
                 <input
                   className="text-input set-text"
                   type="password"
                   autoComplete="off"
-                  aria-label="Jev 的 key"
-                  placeholder={keyStatus?.has_key ? '已设置 · 填新的就换掉' : '粘贴 Jev 的 key'}
+                  aria-label={`${providerName} 的 key`}
+                  placeholder={
+                    keyStatus?.has_key
+                      ? '已设置 · 填新的就换掉'
+                      : provider === 'google'
+                        ? '粘贴 Google AI Studio (Gemini) API key'
+                        : '粘贴 Jev 的 key'
+                  }
                   value={keyDraft}
                   onChange={(e) => setKeyDraft(e.target.value)}
                 />
@@ -261,14 +323,14 @@ export function JevPage({
           render: () =>
             keyStatus?.model_source === 'env' ? (
               <span className="jev-fixed">
-                <code className="pl-code">{model}</code> 来自后端环境变量 JEV_MODEL,这里改不了
+                <code className="pl-code">{model}</code> 来自后端环境变量 {modelEnv},这里改不了
               </span>
             ) : (
               <>
                 <input
                   className="text-input set-text mono"
                   type="text"
-                  aria-label="Jev 的模型名"
+                  aria-label={`${providerName} 的模型名`}
                   value={modelShown}
                   placeholder={defaultModel}
                   disabled={oldBackend}

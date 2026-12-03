@@ -750,6 +750,10 @@ export default function DebugApp() {
   );
   const [jevKey, setJevKey] = useState<JevKeyStatus | null>(null);
   const [jevDefaults, setJevDefaults] = useState<JevDefaults | null>(null);
+  const saveDecisionProvider = async (provider: 'jev' | 'google') => {
+    await debugApi.setDecisionProvider(provider);
+    setJevKey(await debugApi.annotateStatus());
+  };
   const saveJevKey = async (key: string) => {
     await debugApi.setJevKey(key);
     setJevKey(await debugApi.annotateStatus());
@@ -3327,6 +3331,7 @@ export default function DebugApp() {
         config: jevConfig,
         onChangeConfig: changeJevConfig,
         keyStatus: jevKey,
+        onSaveProvider: saveDecisionProvider,
         onSaveKey: saveJevKey,
         onSaveEndpoint: saveJevEndpoint,
         defaults: jevDefaults,
