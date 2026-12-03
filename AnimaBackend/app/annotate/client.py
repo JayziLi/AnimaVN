@@ -313,6 +313,10 @@ async def ask(
         if body is None:
             return Answer(local_answers, 0, 0, 0)
         headers = {"x-goog-api-key": key}
+        host = (urlsplit(target_url).hostname or "").lower()
+        if host != "generativelanguage.googleapis.com" or key.startswith("sk-"):
+            # 中转 / New API 插件仅识别 Authorization: Bearer <token>;官方直连则只带 x-goog-api-key
+            headers["Authorization"] = f"Bearer {key}"
 
         def parse_google(data: dict) -> tuple[dict, int]:
             try:

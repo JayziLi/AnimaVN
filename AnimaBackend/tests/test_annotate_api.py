@@ -680,3 +680,29 @@ def test_google_decision_env_overrides(client: TestClient, google_api, monkeypat
     assert st["model_source"] == "env"
 
 
+def test_google_decision_relay_and_sk_keys_include_bearer_authorization(client: TestClient, google_api, day):
+    client.put("/api/annotate/provider", json={"provider": "google"})
+
+    # 1) 自訂中轉位址（例如 New API Task Plugin）：同時帶 x-goog-api-key 與 Authorization: Bearer
+    client.put("/api/annotate/key", json={"key": "relay-secret"})
+    client.put("/api/annotate/endpoint", json={"url": "https://newapi.example.com/v1beta/decisions"})
+    r1 = client.post("/api/annotate/test")
+    assert r1.status_code == 200, r1.text
+
+    # 2) 官方 host 但 key 以 sk- 開頭：同樣補上 Authorization: Bearer
+    client.put("/api/annotate/endpoint", json={"url": ""})
+    client.put("/api/annotate/key", json={"key": "sk-newapi-token"})
+    r2 = client.post("/api/annotate/test")
+    assert r2.status_code == 200, r2.text
+
+    posts = [r for r in google_api.requests if r.method == "POST"]
+    assert len(posts) == 2
+    assert posts[0].url == httpx.URL("https://newapi.example.com/v1beta/decisions")
+    assert posts[0].headers["x-goog-api-key"] == "relay-secret"
+    assert posts[0].headers["authorization"] == "Bearer relay-secret"
+    assert posts[1].url == httpx.URL("https://generativelanguage.googleapis.com/v1beta/decisions")
+    assert posts[1].headers["x-goog-api-key"] == "sk-newapi-token"
+    assert posts[1].headers["authorization"] == "Bearer sk-newapi-token"
+
+
+
