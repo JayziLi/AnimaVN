@@ -23,10 +23,11 @@ export function ttsSummary(
   return { text: `${good}/${n} 台通了`, ok: false };
 }
 
-/** Jev 的连接状态怎么说(左栏行尾、Jev 页页头) */
+/** Decision 模型的连接状态怎么说(左栏行尾、页头)。左栏只放得下三个字 */
 export const JEV_HEALTH_TEXT: Record<JevHealth, string> = {
   ok: '已连上',
-  missing: '还没填 key',
+  // 没选当前连接,或者当前连接没填 key
+  missing: '没设好',
   error: '上次出错',
   idle: '没在用',
 };

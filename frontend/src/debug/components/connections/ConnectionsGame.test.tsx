@@ -46,7 +46,7 @@ function props(over: Partial<ConnGameProps> = {}): ConnGameProps {
     busy: null,
     deleteArmed: false,
     result: null,
-    jev: { status: { has_key: true, source: 'settings' }, onOpen: noop },
+    jev: { status: { has_key: true, source: 'settings', connection_name: 'Jev 官方' }, onOpen: noop },
     onSelect: noop,
     onNew: noop,
     onSave: noop,
@@ -62,13 +62,13 @@ function props(over: Partial<ConnGameProps> = {}): ConnGameProps {
 const render = (over?: Partial<ConnGameProps>) => renderToStaticMarkup(<ConnectionsGame {...props(over)} />);
 
 describe('ConnectionsGame 三栏', () => {
-  it('左 连接列表 + Jev,中 表单,右 测试', () => {
+  it('左 连接列表 + Decision 模型,中 表单,右 测试', () => {
     const html = render();
     expect(html).toContain('vn-cn-list');
     expect(html).toContain('vn-cn-form');
     expect(html).toContain('vn-cn-test');
-    expect(html).toContain('判断模型 Jev');
-    expect(html).toContain('已填 key');
+    expect(html).toContain('Decision 模型');
+    expect(html).toContain('Jev 官方');
   });
 
   it('选中的那行 aria-checked + on;当前启用的写「当前启用」', () => {
@@ -161,8 +161,8 @@ describe('ConnectionsGame 三栏', () => {
     expect(html).not.toContain('先保存改动');
   });
 
-  it('不给 jev 就没有 Jev 那一块', () => {
-    expect(render({ jev: undefined })).not.toContain('判断模型 Jev');
+  it('不给 jev 就没有 Decision 模型那一块', () => {
+    expect(render({ jev: undefined })).not.toContain('Decision 模型');
   });
 
   it('测试结果:忙 / 成功 / 失败(后台英文原文照放)', () => {

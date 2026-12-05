@@ -75,7 +75,7 @@ def test_preview_needs_no_key_and_never_calls_jev(client: TestClient, no_network
     assert r.status_code == 200, r.text
     assert no_network == []
     usage = client.get("/api/annotate/usage").json()
-    assert usage["all"]["requests"] == 0
+    assert usage["everyone"]["all"]["requests"] == 0
 
 
 def test_preview_still_asks_who_and_which_face_when_the_card_name_has_spaces(client: TestClient, no_network):

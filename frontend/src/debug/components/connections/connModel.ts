@@ -1,5 +1,5 @@
 /**
- * 局内菜单「模型」页(三栏)用的小函数:连接行的缩写和副标题、Jev 的一行状态、测试结果的文字。
+ * 局内菜单「模型」页(三栏)用的小函数:连接行的缩写和副标题、Decision 模型的一行状态、测试结果的文字。
  * 纯函数,不碰 React;ConnectionsGame.tsx 和测试都从这里拿。
  */
 
@@ -53,7 +53,7 @@ export const TIPS = {
     '默认 = 不传,跟服务走。关 = 不思考,直接写正文。想得越少,正文出得越快,剧情和格式可能粗糙一点。DeepSeek、Kimi 都认;GLM-5.3 关不掉思考,只能选低 / 高 / 最大;中转站多半不认,报错就改回默认。Gemini 类型的 低 / 高 / 最大 是它的 low / medium / high,pro 系关不掉思考。',
   stream: '边生成边显示,思维链单独渲染。有些中转站不吃 stream=true,报错就关掉它。',
   key: '密钥已保存在后端,不会回传明文;留空则继续使用。',
-  jev: 'Jev 是给立绘、背景、BGM、CG 标标签的判断模型,key 和地址在插件页「Jev 标注」里填。标的结果另存,不改模型原文。',
+  jev: 'Decision 模型给立绘、背景、BGM、CG 标标签:主模型只写正文,它逐句判断。连接在插件页「Decision 模型」里管。标的结果另存,不改模型原文。',
   test: '「连接」只测通不通;「发送测试消息」会真发一句,看模型回什么。',
   models: '从这条连接拉到的模型里选,选中就存进连接。',
   sameData: '和游戏左上的「模型」小窗口、调试台的连接抽屉是同一份数据,在哪边改都一样。',
@@ -66,13 +66,12 @@ export const BASE_URL_HINTS: Record<ApiType, string> = {
   mock: '无需填写',
 };
 
-/** Jev 一行的状态:点 + 字。status 为 null = 还在问后端 */
+/** 局内「模型」页底部 Decision 模型那一行:点 + 字。status 为 null = 还在问后端 */
 export function jevLine(status: JevKeyStatus | null): { tone: 'ok' | 'missing' | 'wait'; text: string } {
   if (status === null) return { tone: 'wait', text: '正在问后端…' };
-  const prefix = status.provider === 'google' ? 'Google Decision · ' : '';
-  if (!status.has_key) return { tone: 'missing', text: `${prefix}还没填 key` };
-  const relay = status.url_source && status.url_source !== 'default';
-  return { tone: 'ok', text: `${prefix}${relay ? '已填 key · 走中转' : '已填 key'}` };
+  if (!status.connection_name) return { tone: 'missing', text: '还没选连接' };
+  if (!status.has_key) return { tone: 'missing', text: `${status.connection_name} · 还没填 key` };
+  return { tone: 'ok', text: status.connection_name };
 }
 
 /** 右栏测试结果。error 的 text 是后端原文(英文照旧,不翻) */

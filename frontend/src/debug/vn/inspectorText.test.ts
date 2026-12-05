@@ -74,7 +74,7 @@ describe('emotionHow', () => {
   });
 
   it('谁写的:Jev 标的、开场白里写的', () => {
-    expect(how({ by: 'jev', tag: tag('开心', { state: 'exact', label: '开心' }) })).toBe('Jev 标的是「开心」,名字对上');
+    expect(how({ by: 'jev', tag: tag('开心', { state: 'exact', label: '开心' }) })).toBe('Decision 标的是「开心」,名字对上');
     expect(how({ by: 'card', tag: tag('开心', { state: 'exact', label: '开心' }) })).toBe(
       '开场白里写的是「开心」,名字对上',
     );
@@ -264,7 +264,7 @@ describe('speakerText', () => {
     expect(speakerText(ln({ speaker: null }), o)).toBe('旁白');
     expect(speakerText(ln({ speaker: '我', player: true }), o)).toBe('我(玩家台词)');
     expect(speakerText(ln({ speaker: null, untagged: true }), o)).toBe('(没写立绘标签,不算角色的)');
-    expect(speakerText(ln({ speaker: null, untagged: true }), { ...o, jev: true })).toBe('(Jev 判成不是角色说的)');
+    expect(speakerText(ln({ speaker: null, untagged: true }), { ...o, jev: true })).toBe('(Decision 模型判成不是角色说的)');
   });
 });
 
@@ -286,7 +286,7 @@ describe('cellSourceText', () => {
     expect(cellSourceText(cell({ source: 'name' }))).toBe('同名');
     expect(cellSourceText(cell({ source: 'player' }))).toBe('你改的');
     expect(cellSourceText(cell({ source: 'chat' }))).toBe('聊天模型配的');
-    expect(cellSourceText(cell({ source: 'jev' }))).toBe('Jev 配的');
+    expect(cellSourceText(cell({ source: 'jev' }))).toBe('Decision 配的');
     expect(cellSourceText(cell({ source: '别的' }))).toBe('别的');
   });
 });

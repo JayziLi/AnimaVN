@@ -72,6 +72,7 @@ import {
   type ChatPayload,
   type ChatSummary,
   type ClassifyKind,
+  type DecisionConnection,
   type DebugPersona,
   type ImportCreated,
   type ImportUndoPreview,
@@ -81,6 +82,7 @@ import {
   type StoredPreset,
   type ThinkingLevel,
 } from './lib/api';
+import type { DecisionControls } from './components/decision/DecisionConnections';
 import {
   addTruncatedSwipe,
   appendSwipe,
@@ -746,22 +748,41 @@ export default function DebugApp() {
     normalizeJevConfig,
     DEFAULT_JEV_CONFIG,
     notify,
-    { load: 'Jev 标注配置读取失败' },
+    { load: 'Decision 模型配置读取失败' },
   );
   const [jevKey, setJevKey] = useState<JevKeyStatus | null>(null);
   const [jevDefaults, setJevDefaults] = useState<JevDefaults | null>(null);
-  const saveDecisionProvider = async (provider: 'jev' | 'google') => {
-    await debugApi.setDecisionProvider(provider);
-    setJevKey(await debugApi.annotateStatus());
+  const [decisionConns, setDecisionConns] = useState<DecisionConnection[] | null>(null);
+  /** 连接有变化以后重读列表和当前连接的摘要(模型页底部那行、插件页的指路都看它) */
+  const reloadDecision = async () => {
+    const [list, status] = await Promise.all([debugApi.decisionConnections(), debugApi.annotateStatus()]);
+    setDecisionConns(list);
+    setJevKey(status);
   };
-  const saveJevKey = async (key: string) => {
-    await debugApi.setJevKey(key);
-    setJevKey(await debugApi.annotateStatus());
-  };
-  /** Jev 的地址和模型名(走中转时填);空串 = 用官方的 */
-  const saveJevEndpoint = async (url: string, model: string) => {
-    await debugApi.setJevEndpoint(url, model);
-    setJevKey(await debugApi.annotateStatus());
+  const decisionControls: DecisionControls = {
+    list: decisionConns,
+    create: async (input) => {
+      const made = await debugApi.createDecisionConnection(input);
+      await reloadDecision();
+      return made;
+    },
+    update: async (id, input) => {
+      await debugApi.updateDecisionConnection(id, input);
+      await reloadDecision();
+    },
+    remove: async (id) => {
+      await debugApi.deleteDecisionConnection(id);
+      await reloadDecision();
+    },
+    setKey: async (id, key) => {
+      await debugApi.setDecisionKey(id, key);
+      await reloadDecision();
+    },
+    setCurrent: async (id) => {
+      await debugApi.setDecisionCurrent(id);
+      await reloadDecision();
+    },
+    test: (id) => debugApi.testDecisionConnection(id),
   };
 
   /**
@@ -1558,6 +1579,10 @@ export default function DebugApp() {
       .annotateStatus()
       .then(setJevKey)
       .catch(() => setJevKey({ has_key: false, source: null }));
+    debugApi
+      .decisionConnections()
+      .then(setDecisionConns)
+      .catch(() => setDecisionConns(null));
     // 后端还是旧版(没有这个接口)时为 null:插件页提示重启后端
     debugApi
       .annotateDefaults()
@@ -2787,7 +2812,7 @@ export default function DebugApp() {
    * 调问法、调门槛时看效果用
    */
   const trialJev = async (): Promise<JevTrial> => {
-    if (!jevOn) throw new Error('还没有插件在用 Jev(或者后端没有 key)');
+    if (!jevOn) throw new Error('还没有插件在用 Decision 模型(或者后端没有 key)');
     const all = latest.current.entries;
     const idx = all.findLastIndex((e) => e.role === 'assistant' && !e.streaming);
     if (idx === -1) throw new Error('当前对话里还没有 AI 回复');
@@ -3331,9 +3356,7 @@ export default function DebugApp() {
         config: jevConfig,
         onChangeConfig: changeJevConfig,
         keyStatus: jevKey,
-        onSaveProvider: saveDecisionProvider,
-        onSaveKey: saveJevKey,
-        onSaveEndpoint: saveJevEndpoint,
+        connections: decisionControls,
         defaults: jevDefaults,
         onTest: () => debugApi.annotateTest(),
         onTrial: trialJev,

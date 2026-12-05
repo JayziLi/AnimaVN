@@ -337,9 +337,9 @@ describe('the Jev page', () => {
     expect(jevKindStatus({ ...base, noAssets: true })).toBe('在用 · 这张卡没有能出的 CG,不判');
     expect(jevKindStatus({ ...base, powerOn: false, inUse: false })).toBe('插件关着');
     expect(jevKindStatus({ ...base, inUse: false })).toBe('这张卡另设成 AI 写');
-    expect(jevKindStatus({ ...base, inUse: false, hasKey: false })).toBe('还没填 key,照旧由 AI 写');
+    expect(jevKindStatus({ ...base, inUse: false, hasKey: false })).toBe('还没连好,照旧由 AI 写');
     expect(jevKindStatus({ ...base, mode: 'ai', inUse: false })).toBe('AI 写');
-    expect(jevKindStatus({ ...base, mode: 'ai' })).toBe('这张卡另设成 Jev 标 · 在用');
+    expect(jevKindStatus({ ...base, mode: 'ai' })).toBe('这张卡另设成 Decision · 在用');
   });
 
   it('writes token counts the way the page shows them', () => {

@@ -24,17 +24,11 @@ describe('connSub', () => {
 
 describe('jevLine', () => {
   const st = (p: Partial<JevKeyStatus>): JevKeyStatus => ({ has_key: false, source: null, ...p });
-  it('还在问后端 / 没填 / 已填 / 走中转', () => {
+  it('写当前连接的名字和状态', () => {
     expect(jevLine(null)).toEqual({ tone: 'wait', text: '正在问后端…' });
-    expect(jevLine(st({}))).toEqual({ tone: 'missing', text: '还没填 key' });
-    expect(jevLine(st({ has_key: true, source: 'settings' }))).toEqual({ tone: 'ok', text: '已填 key' });
-    expect(jevLine(st({ has_key: true, url_source: 'default' }))).toEqual({ tone: 'ok', text: '已填 key' });
-    expect(jevLine(st({ has_key: true, url_source: 'settings' }))).toEqual({ tone: 'ok', text: '已填 key · 走中转' });
-    expect(jevLine(st({ provider: 'google', has_key: false }))).toEqual({ tone: 'missing', text: 'Google Decision · 还没填 key' });
-    expect(jevLine(st({ provider: 'google', has_key: true, source: 'settings' }))).toEqual({
-      tone: 'ok',
-      text: 'Google Decision · 已填 key',
-    });
+    expect(jevLine(st({}))).toEqual({ tone: 'missing', text: '还没选连接' });
+    expect(jevLine(st({ connection_name: 'Google 反代' }))).toEqual({ tone: 'missing', text: 'Google 反代 · 还没填 key' });
+    expect(jevLine(st({ connection_name: 'Jev 官方', has_key: true, source: 'settings' }))).toEqual({ tone: 'ok', text: 'Jev 官方' });
   });
 });
 

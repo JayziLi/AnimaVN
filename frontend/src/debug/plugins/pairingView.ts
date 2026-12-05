@@ -51,7 +51,7 @@ export const PAIRING_SOURCE_NAME: Readonly<Record<string, string>> = {
   migrated: '旧结果',
   name: '同名',
   chat: '聊天模型配的',
-  jev: 'Jev 配的',
+  jev: 'Decision 配的',
   local: '本地模型配的',
   player: '你改的',
 };

@@ -75,7 +75,7 @@ describe('插件抽屉左栏:三组', () => {
       ['lab', '实验'],
     ]);
     expect(group(nav, 'role')?.rows.map((r) => r.name)).toEqual(['立绘', '语音', '背景', 'BGM', 'CG', '外语', 'AI 生图']);
-    expect(group(nav, 'global')?.rows.map((r) => r.name)).toEqual(['Jev 标注', '语音服务', '自动补块', '表情认法']);
+    expect(group(nav, 'global')?.rows.map((r) => r.name)).toEqual(['Decision', '语音服务', '自动补块', '表情认法']);
     expect(group(nav, 'lab')?.rows.map((r) => r.name)).toEqual(['音效', '声线分档']);
   });
 

@@ -37,18 +37,11 @@ class Settings(BaseSettings):
     # 情绪识别模型(立绘标签的兜底匹配)。下载:python scripts/download_emotion_model.py。
     # Docker 里放 /app/models —— /app/data 是数据卷的挂载点,放进去会被盖住
     emotion_model_dir: str = str(_BACKEND_DIR / "models" / "bge-small-zh-v1.5")
-    # Jev(TypeSafe 的判断模型)的 key:立绘 / 场景 / 音乐 / 说话人交给它标(app/annotate)。
-    # 不设就用 Jev 页里填的那个
+    # Jev(TypeSafe)的 key:设了就多一条只读的「Jev(环境变量)」决策模型连接并固定为当前(app/annotate/connections.py)
     jev_api_key: str | None = None
-    # Jev 的地址和模型名(走中转时用);不设就用 Jev 页里填的,再没有就用官方的(app/annotate/client.py)
+    # 那条环境变量连接的地址和模型名;不设就用官方的
     jev_base_url: str | None = None
     jev_model: str | None = None
-    # 判断模型提供方("jev" | "google");不设则用 Jev 页里选的,再没有默认 "jev"
-    decision_provider: str | None = None
-    # Google Decision(gemini-decision-1)的 key、地址和模型名;不设则用 Jev 页里填的或官方默认
-    google_decision_api_key: str | None = None
-    google_decision_base_url: str | None = None
-    google_decision_model: str | None = None
     # 数据库迁移器(app/migrations):apply = 有待升级的步骤时先备份到 data/backups/ 再升级(第 3 期起默认:
     # 文件仓库要给老表加列,不升级后端就读不了立绘);report = 启动时只检查、只报告,一个字节都不写;off = 不跑(测试用)
     migrations_mode: Literal["report", "apply", "off"] = "apply"

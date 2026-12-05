@@ -2031,7 +2031,7 @@ export function VNScreen({
           </span>
         )}
         {jevGated && (
-          <span className="vn-voice-wait" title="等 Jev 判表情…(点一下先出文字)">
+          <span className="vn-voice-wait" title="等 Decision 判表情…(点一下先出文字)">
             ……
           </span>
         )}

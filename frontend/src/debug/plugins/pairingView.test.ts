@@ -94,7 +94,7 @@ describe('配对表的格子', () => {
     expect(pairingSourceName('migrated')).toBe('旧结果');
     expect(pairingSourceName('name')).toBe('同名');
     expect(pairingSourceName('chat')).toBe('聊天模型配的');
-    expect(pairingSourceName('jev')).toBe('Jev 配的');
+    expect(pairingSourceName('jev')).toBe('Decision 配的');
     expect(pairingSourceName('local')).toBe('本地模型配的');
     expect(pairingSourceName('player')).toBe('你改的');
     expect(pairingSourceName('other')).toBe('other');

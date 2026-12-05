@@ -189,7 +189,7 @@ export function SpritePage(p: {
   );
 
   const common = (
-    <Section title="常用" en="Common">
+    <Section title="常规设置" en="General">
       <PackSwapRow
         label="立绘包"
         ariaLabel={`「${name}」的立绘包`}
@@ -224,7 +224,7 @@ export function SpritePage(p: {
       tabs={[
         // 游戏皮里标签格式收进高级,排第一个(10-25 定);调试台和卡编辑器还在「常用」里
         ...(game ? [{ id: 'format', name: '标签格式' }] : []),
-        { id: 'ask', name: '问法', badge: config.jev.emotionPrompt !== null ? '改过' : undefined },
+        { id: 'ask', name: '判定指令', badge: config.jev.emotionPrompt !== null ? '改过' : undefined },
         { id: 'template', name: '提示词模板', badge: config.blockPrompt !== DEFAULT_BLOCK_PROMPT ? '改过' : undefined },
         { id: 'records', name: '认词记录' },
         { id: 'pairings', name: '配对表' },
@@ -235,7 +235,7 @@ export function SpritePage(p: {
           return (
             <AskTab
               anchor="pl-prompt-sprite"
-              title="表情题的问法"
+              title="差分判定指令"
               tip="adv_ask"
               promptKey="emotion"
               value={config.jev.emotionPrompt}

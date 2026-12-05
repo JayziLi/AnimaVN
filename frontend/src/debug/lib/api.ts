@@ -4,13 +4,36 @@ import type { AssemblyResult } from './assembler';
 import type { StoredChatMessage } from './chatEntry';
 import { saveResponse, type SavedFile } from './download';
 
-/** 判断模型提供方:TypeSafe Jev / Google Gemini Decision */
-export type DecisionProvider = 'jev' | 'google';
-
-/** 地址、模型名从哪来:环境变量 / Jev 页里填的 / 官方默认 */
+/** 地址、模型名从哪来:环境变量 / 页面里填的 / 官方默认 */
 export type JevEndpointSource = 'env' | 'settings' | 'default';
 
-/** Jev 的 key 设了没有、从哪来(环境变量 / Jev 页),连的哪个地址、哪个模型名。后端是旧版时没有地址那几项 */
+/** 决策模型的三种请求格式(后端 app/annotate/formats.py) */
+export type DecisionFormat = 'systemone' | 'google' | 'openai';
+
+/** 一条决策模型连接(后端 /api/annotate/connections);key 只能写,这里只有 has_key */
+export interface DecisionConnection {
+  id: string;
+  name: string;
+  format: DecisionFormat;
+  /** 空 = 官方的(default_url) */
+  url: string;
+  model: string;
+  default_url: string;
+  default_model: string;
+  has_key: boolean;
+  /** 来自后端环境变量 JEV_API_KEY:只读,固定为当前 */
+  env: boolean;
+  current: boolean;
+}
+
+export interface DecisionConnectionInput {
+  name: string;
+  format: DecisionFormat;
+  url: string;
+  model: string;
+}
+
+/** 当前连接的 key 设了没有、从哪来(环境变量 / 页面),连的哪个地址、哪个模型名。后端是旧版时没有地址那几项 */
 export interface JevKeyStatus {
   has_key: boolean;
   source: 'env' | 'settings' | null;
@@ -20,21 +43,28 @@ export interface JevKeyStatus {
   model_source?: JevEndpointSource;
   default_url?: string;
   default_model?: string;
-  provider?: DecisionProvider;
-  provider_source?: JevEndpointSource;
+  /** 当前连接;没有当前连接时为 null */
+  connection_id?: string | null;
+  connection_name?: string | null;
+  format?: DecisionFormat | null;
 }
 
-/** Jev 用了多少:只数 token 不算钱(走中转的价格各不一样) */
+/** Decision 模型用了多少:只数 token 不算钱(各家、各中转的价格不一样) */
 export interface JevUsageTotal {
   requests: number;
   tokens: number;
 }
-export interface JevUsage {
+export interface JevUsagePeriods {
   today: JevUsageTotal;
   /** 这 7 天(含今天) */
   week: JevUsageTotal;
   month: JevUsageTotal;
   all: JevUsageTotal;
+}
+/** 当前连接的、所有连接加起来的 */
+export interface JevUsage {
+  current: JevUsagePeriods;
+  everyone: JevUsagePeriods;
 }
 
 /** 后端存的 Jev 默认问法和门槛(插件页显示、「恢复默认」用) */
@@ -791,23 +821,25 @@ export const debugApi = {
   /** 用现在的 key 问 Jev 一道小题:通了回耗时,不通抛出原因 */
   annotateTest: () => request<{ ms: number }>('/api/annotate/test', { method: 'POST' }),
 
-  /** 切换判断模型提供方(jev / google) */
-  setDecisionProvider: (provider: DecisionProvider) =>
-    request<void>('/api/annotate/provider', { method: 'PUT', body: JSON.stringify({ provider }) }),
-
+  /** Decision 模型的连接列表(环境变量那条在最前面) */
+  decisionConnections: () => request<DecisionConnection[]>('/api/annotate/connections'),
+  createDecisionConnection: (input: DecisionConnectionInput) =>
+    request<DecisionConnection>('/api/annotate/connections', { method: 'POST', body: JSON.stringify(input) }),
+  updateDecisionConnection: (id: string, input: DecisionConnectionInput) =>
+    request<DecisionConnection>(`/api/annotate/connections/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    }),
+  deleteDecisionConnection: (id: string) =>
+    request<void>(`/api/annotate/connections/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   /** 只能写、不能读;空串 = 删掉 */
-  setJevKey: (key: string, provider?: DecisionProvider) =>
-    request<void>('/api/annotate/key', {
-      method: 'PUT',
-      body: JSON.stringify(provider ? { key, provider } : { key }),
-    }),
-
-  /** 判断服务的地址和模型名(走中转时填);空串 = 用官方的 */
-  setJevEndpoint: (url: string, model: string, provider?: DecisionProvider) =>
-    request<void>('/api/annotate/endpoint', {
-      method: 'PUT',
-      body: JSON.stringify(provider ? { url, model, provider } : { url, model }),
-    }),
+  setDecisionKey: (id: string, key: string) =>
+    request<void>(`/api/annotate/connections/${encodeURIComponent(id)}/key`, { method: 'PUT', body: JSON.stringify({ key }) }),
+  setDecisionCurrent: (id: string) =>
+    request<void>('/api/annotate/current', { method: 'PUT', body: JSON.stringify({ id }) }),
+  /** 用这条连接问一道小题:通了回耗时,不通抛出原因 */
+  testDecisionConnection: (id: string) =>
+    request<{ ms: number }>(`/api/annotate/connections/${encodeURIComponent(id)}/test`, { method: 'POST' }),
 
   /** 用了多少 token:今天、这 7 天、这个月、全部 */
   annotateUsage: () => request<JevUsage>('/api/annotate/usage'),

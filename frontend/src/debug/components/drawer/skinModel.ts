@@ -21,7 +21,7 @@ export interface PagePower {
 export const STAGE_PAGES: readonly string[] = ['sprite', 'voice', 'bg', 'bgm', 'cg', 'lang'];
 export const isStagePage = (id: string): boolean => STAGE_PAGES.includes(id);
 
-/** 页头名字后面的斜体英文小标 */
+/** 页头名字后面的斜体英文小标(Decision 模型页的名字本来就带英文,不再加) */
 const PAGE_EN: Record<string, string> = {
   sprite: 'Sprite',
   voice: 'Voice',
@@ -30,7 +30,6 @@ const PAGE_EN: Record<string, string> = {
   cg: 'Event CG',
   lang: 'Language',
   imagegen: 'Illustration',
-  jev: 'Jev',
   tts: 'Voice server',
   autofill: 'Auto-fill',
   engine: 'Matching',

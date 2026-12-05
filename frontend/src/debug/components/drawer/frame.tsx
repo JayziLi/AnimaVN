@@ -61,7 +61,7 @@ export function PageHead(p: {
   tagTip?: TipKey;
   /** 右边:AI 写 / Jev 标 */
   right?: ReactNode;
-  /** 页头下面一行小字(Jev 还没填 key · 去填) */
+  /** 页头下面一行小字(还没选 Decision 连接 · 去设置) */
   note?: ReactNode;
 }) {
   const { game, page, power } = useDrawerSkin();
@@ -226,16 +226,16 @@ export function Advanced(p: {
   const tab = p.tabs.find((t) => t.id === state.tab)?.id ?? p.tabs[0]?.id ?? null;
   const expanded = state.expanded && tab !== null;
   if (game) {
-    // 游戏皮(设计稿 .pl-adv-line):标题下一行「› 标签格式 · 问法 · 提示词模板 · 认词记录 · 配对表」,
+    // 游戏皮(设计稿 .pl-adv-line):标题下一行「› 标签格式 · 判定指令 · 提示词模板 · 认词记录 · 配对表」,
     // 点哪个展开哪个(选中 = 墨色下划线),再点一下收起;最前面的 › 收起 / 展开上次那个
     return (
-      <section className={`dw-card dw-adv${expanded ? ' open' : ''}`} aria-label="高级">
+      <section className={`dw-card dw-adv${expanded ? ' open' : ''}`} aria-label="高级设置">
         <div className="dw-card-head">
-          <span className="dw-card-title">高级</span>
+          <span className="dw-card-title">高级设置</span>
           <span className="dw-card-en">Advanced</span>
           <Tip k="advanced" />
         </div>
-        <div className="dw-adv-line" role="tablist" aria-label="高级">
+        <div className="dw-adv-line" role="tablist" aria-label="高级设置">
           <button
             type="button"
             className="dw-adv-fold"
@@ -272,9 +272,9 @@ export function Advanced(p: {
     );
   }
   return (
-    <section className="dw-card dw-adv" aria-label="高级">
+    <section className="dw-card dw-adv" aria-label="高级设置">
       <div className="dw-card-head">
-        <span className="dw-card-title">高级</span>
+        <span className="dw-card-title">高级设置</span>
         {game && <span className="dw-card-en">Advanced</span>}
         <Tip k="advanced" />
         <span className="dw-flex" />

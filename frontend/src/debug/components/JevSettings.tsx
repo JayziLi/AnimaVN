@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from 'react';
-import type { DecisionProvider, JevDefaults, JevKeyStatus } from '../lib/api';
+import type { JevDefaults, JevKeyStatus } from '../lib/api';
 import type { TagMode } from '../plugins/common';
 import type { JevKind, JevKinds, JevPluginConfig } from '../plugins/jev';
 import type { JevStats, JevTrial } from '../plugins/jevRun';
+import type { DecisionControls } from './decision/DecisionConnections';
 
 /**
  * 插件页里 Jev 标注的几块(设计见 docs/superpowers/specs/2026-10-01-jev-director-design.md 第三节;
@@ -20,10 +21,8 @@ export interface JevControls {
   config: JevPluginConfig;
   onChangeConfig: (next: JevPluginConfig) => void;
   keyStatus: JevKeyStatus | null;
-  onSaveProvider?: (provider: DecisionProvider) => Promise<void>;
-  onSaveKey: (key: string) => Promise<void>;
-  /** 地址和模型名(走中转时填);空串 = 用官方的 */
-  onSaveEndpoint: (url: string, model: string) => Promise<void>;
+  /** Decision 模型的连接列表和增删改(DebugApp 给) */
+  connections: DecisionControls;
   /** 后端的默认问法;后端还是旧版时为 null */
   defaults: JevDefaults | null;
   onTest: () => Promise<{ ms: number }>;
@@ -44,7 +43,7 @@ export interface Power {
   onChange: (on: boolean) => void;
 }
 
-export const OFF_NOTE = '已关闭:提示词里不提、Jev 不判、游戏里不用这个功能。插件设置和预设都不动,打开就照旧';
+export const OFF_NOTE = '已关闭:提示词里不提、Decision 不判、游戏里不用这个功能。插件设置和预设都不动,打开就照旧';
 
 /** 插件页右上角的小开关 */
 export function PowerSwitch({ name, on, onChange }: Power & { name: string }) {
@@ -90,10 +89,10 @@ export function ModeBar({
     note = OFF_NOTE;
   } else if (mode === 'jev') {
     if (jev.defaults === null) {
-      note = '后端还是旧版,不认 Jev 标注 —— 重启后端。现在照旧由 AI 写标签';
+      note = '后端还是旧版,不认 Decision 模型 —— 重启后端。现在照旧由 AI 写标签';
       warn = true;
     } else if (!jev.keyStatus?.has_key) {
-      note = '还没填 Jev 的 key(在「Jev 标注」页填)—— 现在照旧由 AI 写标签';
+      note = '当前连接还没填 key(在「Decision 模型」页填)—— 现在照旧由 AI 写标签';
       warn = true;
     } else {
       note = jevNote;
@@ -117,7 +116,7 @@ export function ModeBar({
               className={mode === m ? 'on' : ''}
               onClick={() => mode !== m && onChangeMode(m)}
             >
-              {m === 'ai' ? 'AI 写标签' : 'Jev 标注'}
+              {m === 'ai' ? 'AI 写' : 'Decision'}
             </button>
           ))}
         </div>
@@ -128,19 +127,19 @@ export function ModeBar({
   );
 }
 
-/** Jev 模式下模式条下面一行:几个插件共用的东西都在「Jev 标注」页 */
+/** Decision 模式下模式条下面一行:几个插件共用的东西都在「Decision 模型」页 */
 export function JevPointer({ jev }: { jev: JevControls }) {
   const missing = jev.keyStatus !== null && !jev.keyStatus.has_key;
   return (
     <div className={`pl-jev-pointer${missing ? ' warn' : ''}`}>
       <span>
         {missing
-          ? '还没填 Jev 的 key,现在照旧由 AI 写标签'
-          : 'Jev 的连接、用量和共用设置(带上一条回复、立绘和文字同步、说话人门槛、通用问法、试判)在「Jev 标注」页'}
+          ? '当前连接还没填 key,现在照旧由 AI 写标签'
+          : `标签交给 Decision 模型(当前:${jev.keyStatus?.connection_name ?? '未选'}),连接和共用设置在「Decision 模型」页`}
       </span>
       {jev.openPage && (
         <button type="button" className="btn small" onClick={jev.openPage}>
-          {missing ? '去填 →' : '去 Jev 页 →'}
+          {missing ? '去填 →' : '去 Decision 页 →'}
         </button>
       )}
     </div>
@@ -202,7 +201,7 @@ export function PromptField({
         maxLength={PROMPT_MAX}
         value={shown}
         spellCheck={false}
-        placeholder={def === null ? '(后端还没更新,拿不到默认问法)' : undefined}
+        placeholder={def === null ? '(后端还没更新,拿不到默认判定指令)' : undefined}
         onFocus={() => setDraft(value ?? def ?? '')}
         onBlur={() => setDraft(null)}
         onChange={(e) => {
@@ -218,7 +217,7 @@ export function PromptField({
           </span>
         ))}
       </span>
-      {missingN && <span className="pl-error">没写 {'{{n}}'}:Jev 不知道问的是哪一句</span>}
+      {missingN && <span className="pl-error">没写 {'{{n}}'}:Decision 模型不知道问的是哪一句</span>}
     </div>
   );
 }
@@ -271,63 +270,5 @@ export function ThresholdField({
         <span className="vb-param-note">{note}</span>
       </div>
     </div>
-  );
-}
-
-// ─────────────────────────── 试判的结果 ───────────────────────────
-
-const SPEAKER_NAME: Record<string, string> = { char: '角色', user: '玩家', other: '别人', none: '不是说话' };
-
-export function TrialTable({ trial, kinds, keep }: { trial: JevTrial; kinds: JevKinds; keep: string }) {
-  const pct = (v: number | undefined) => (v === undefined ? '' : ` ${v.toFixed(2)}`);
-  const s = trial.stats;
-  return (
-    <>
-      <span className="sp-group-note">
-        {trial.lines.length} 句,{s.requests} 次请求,共 {(trial.ms / 1000).toFixed(2)} 秒,{s.tokens.toLocaleString()} token
-        {s.failed ? `,${s.failed} 句没判成:${s.error ?? ''}` : ''}。没问的格子是空的
-        (旁白不问谁说的,台词不问场景;一条回复场景 / 音乐各只换一次,换过就不再问;CG 每句都问)。
-      </span>
-      <div className="vn-console-scroll">
-        <table className="vn-console-table">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>句子</th>
-              {(kinds.sprite || kinds.player) && <th>谁说的</th>}
-              {kinds.sprite && <th>表情</th>}
-              {kinds.bg && <th>场景</th>}
-              {kinds.bgm && <th>BGM</th>}
-              {kinds.cg && <th>CG</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {trial.lines.map((l) => {
-              const d = l.decision;
-              const failed = d === 'failed';
-              const dec = d && d !== 'failed' ? d : null;
-              return (
-                <tr key={l.index}>
-                  <td>{l.index + 1}</td>
-                  <td>{l.text.length > 40 ? `${l.text.slice(0, 40)}…` : l.text}</td>
-                  {(kinds.sprite || kinds.player) && (
-                    <td>{failed ? '没判成' : dec?.speaker ? `${SPEAKER_NAME[dec.speaker]}${pct(dec.confidence.speaker)}` : ''}</td>
-                  )}
-                  {kinds.sprite && <td>{dec?.emotion ? `${dec.emotion}${pct(dec.confidence.emotion)}` : ''}</td>}
-                  {kinds.bg && <td>{dec?.bg ? `→ ${dec.bg}${pct(dec.confidence.bg)}` : ''}</td>}
-                  {kinds.bgm && <td>{dec?.bgm ? `→ ${dec.bgm}${pct(dec.confidence.bgm)}` : ''}</td>}
-                  {kinds.cg && (
-                    <td>
-                      {dec?.cg ? `→ ${dec.cg}${pct(dec.confidence.cg)}` : dec?.cg_off ? `收起${pct(dec.confidence.cg)}` : ''}
-                    </td>
-                  )}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      <span className="sp-group-note">「→」是这句换成了什么;没换的不写(Jev 选了「{keep}」或者把握不够)。</span>
-    </>
   );
 }

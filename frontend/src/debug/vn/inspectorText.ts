@@ -15,7 +15,7 @@ import type { VNLine } from './script';
 /** 标签是谁写的(设计 1.3 的 from):AI 写的 / Jev 标的 / 开场白里卡作者写的 */
 export type TagBy = 'ai' | 'jev' | 'card';
 
-const BY_NAME: Record<TagBy, string> = { ai: 'AI 写的', jev: 'Jev 标的', card: '开场白里写的' };
+const BY_NAME: Record<TagBy, string> = { ai: 'AI 写的', jev: 'Decision 标的', card: '开场白里写的' };
 
 export interface EmotionHowInput {
   /** 这句手改成的表情(找得到那一张的);没改是 null */
@@ -155,7 +155,7 @@ export function originText(o: Origin): string {
  */
 export function speakerText(line: VNLine, o: { charName: string; jev?: boolean }): string {
   if (line.player) return `${line.speaker}(玩家台词)`;
-  if (line.untagged) return o.jev ? '(Jev 判成不是角色说的)' : '(没写立绘标签,不算角色的)';
+  if (line.untagged) return o.jev ? '(Decision 模型判成不是角色说的)' : '(没写立绘标签,不算角色的)';
   if (!line.speaker) return '旁白';
   if (line.speaker === o.charName && !line.named) return `${line.speaker}(台词前没写名字,默认是她)`;
   return line.speaker;

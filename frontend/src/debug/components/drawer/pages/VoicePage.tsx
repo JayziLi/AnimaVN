@@ -144,7 +144,7 @@ export function VoicePage(p: {
     ) : null;
 
   const common = (
-    <Section title="常用" en="Common">
+    <Section title="常规设置" en="General">
       {card && (
         <PackSwapRow
           label="音色"

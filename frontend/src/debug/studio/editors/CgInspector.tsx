@@ -187,7 +187,7 @@ export function CgInspector(props: CgInspectorProps) {
         key={`desc:${cg.id}`}
         value={cg.description}
         rows={3}
-        placeholder={defaultText('cg.descPlaceholder', '给 AI / Jev 看的:场面|在做什么|不算|场景参考')}
+        placeholder={defaultText('cg.descPlaceholder', '给 AI / Decision 看的:场面|在做什么|不算|场景参考')}
         onCommit={(description) => props.onPatch({ description })}
       />
       <div className="st-gap" />
@@ -202,7 +202,7 @@ export function CgInspector(props: CgInspectorProps) {
       <SwitchRow
         label="启用这张 CG"
         checked={cg.enabled}
-        note={cg.enabled ? undefined : '停用后游戏里当它不存在(AI、Jev 都选不到),图和差分都留着'}
+        note={cg.enabled ? undefined : '停用后游戏里当它不存在(AI、Decision 都选不到),图和差分都留着'}
         onChange={(enabled) => props.onPatch({ enabled })}
       />
       <div className="st-gap small" />

@@ -297,9 +297,9 @@ The voice acting module is optional; the game is fully playable without it.
 - Currently supports NovelAI. Requires an active NovelAI subscription and an inexpensive chat model (used to translate the narrative into visual prompts). See **[Image Generation Setup Guide](docs/plugins/image-gen.md)** for full instructions.
 
 <details>
-<summary><b>Optional Extension: High-Precision Jev Annotation</b></summary>
+<summary><b>Optional Extension: Decision Model Annotation</b></summary>
 
-By default, the primary LLM outputs sprite and scene tags directly. For more consistent scene direction, you can enable the [TypeSafe Jev](https://typesafe.ai) annotation model in **插件** (Plugins): the primary model focuses purely on creative writing, while Jev independently infers the active speaker, micro-expressions, scene shifts, and BGM changes (~0.2s per inference, ~$0.001 per turn). Jev also accurately distinguishes user inputs to prevent dubbing or sprite swapping for the player.
+By default, the primary LLM outputs sprite and scene tags directly. For more consistent scene direction, you can connect a decision model in **插件 → Decision** (Plugins) — [TypeSafe Jev](https://typesafe.ai), OpenRouter, Alibaba Cloud Model Studio, or the Google / OpenAI decision APIs (relay addresses work too): the primary model focuses purely on creative writing, while the decision model independently infers the active speaker, micro-expressions, scene shifts, and BGM changes (Jev: ~0.2s per inference, ~$0.001 per turn). It also accurately distinguishes user inputs to prevent dubbing or sprite swapping for the player.
 </details>
 
 ---
@@ -347,7 +347,7 @@ AnimaVN/
 │  │  ├─ llm/                LLM connection layer (OpenAI-compatible, Anthropic, Mock)
 │  │  ├─ tts/                TTS drivers (GPT-SoVITS, IndexTTS) and audio cache
 │  │  ├─ emotion/            Fallback expression matching (bge-small-zh ONNX, lightweight CPU)
-│  │  └─ annotate/           Jev smart annotation plugin
+│  │  └─ annotate/           Decision model annotation plugin
 │  ├─ scripts/               Data migration, asset/model download, and import/export scripts
 │  ├─ tests/                 Automated unit tests (in-memory DB + Mock)
 │  └─ data/                  User data directory (animabackend.db, not version-controlled)
@@ -408,7 +408,7 @@ Most OpenAI-compatible endpoint URLs must end in `/v1`. Additionally, check if i
 
 1. **Check Assets**: In the **插件** (Plugins) panel, look at the indicator dot next to **立绘** (Sprites). If it is hollow, sprites haven't been uploaded for the current character—upload them in the card editor.
 2. **Check Toggle**: Verify that the master toggle for **插件** (Plugins) → **立绘** (Sprites) is turned on.
-3. **Check Prompt Tags**: In the debug console, inspect the raw text returned by the model to see if it starts with a `<sprite:...>` tag. If not, check if the sprite instruction block in the left pane of the preset editor is marked as "Don't send this turn". Some smaller models have weaker instruction following; consider switching models or enabling **Jev 标注** (Jev Annotation) in the sprite panel.
+3. **Check Prompt Tags**: In the debug console, inspect the raw text returned by the model to see if it starts with a `<sprite:...>` tag. If not, check if the sprite instruction block in the left pane of the preset editor is marked as "Don't send this turn". Some smaller models have weaker instruction following; consider switching models or switching the sprite panel to **Decision** (decision model).
 </details>
 
 <details>

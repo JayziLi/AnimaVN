@@ -168,8 +168,8 @@ export function promptText(image: GeneratedImage): string {
 
 /** 收藏状态那一框里的话(只在 CG 包里的那张,相册里没有记录的事右栏另外说) */
 export function keptText(e: AlbumEntry): string {
-  if (!e.kept) return '还没收藏,游戏里 AI / Jev 选不到它';
-  return e.cg ? `已收藏 · CG 名「${e.cg.label}」· 游戏里 AI / Jev 能选它` : '已收藏 · 游戏里 AI / Jev 能选它';
+  if (!e.kept) return '还没收藏,游戏里 AI / Decision 选不到它';
+  return e.cg ? `已收藏 · CG 名「${e.cg.label}」· 游戏里 AI / Decision 能选它` : '已收藏 · 游戏里 AI / Decision 能选它';
 }
 
 /** 舞台对话框里的旁白:画面描述截短,没写就用标题;只在包里的用构图 */
@@ -193,7 +193,7 @@ export function albumNote(total: number, cardName: string): string {
 export function emptyNote(filter: AlbumFilter): string {
   if (filter === 'manual') return '还没有手动画的 · 游戏里点对话框旁边的画笔画一张';
   if (filter === 'auto') return '还没有自动出的图 · 自动出图开着时,写完一条回复导演会判要不要画';
-  if (filter === 'kept') return '还没有收藏 · 点图右上角的 ☆ 收藏进 CG 包,游戏里 AI / Jev 才选得到';
+  if (filter === 'kept') return '还没有收藏 · 点图右上角的 ☆ 收藏进 CG 包,游戏里 AI / Decision 才选得到';
   return '相册还是空的 · 在游戏里点画笔画一张,或者开自动出图';
 }
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { debugApi, type DecisionProvider, type JevUsage } from '../lib/api';
+import { debugApi, type JevUsage } from '../lib/api';
 import type { TagMode } from '../plugins/common';
 import {
   JEV_BEFORE_LINES,
@@ -12,27 +12,28 @@ import {
   type SharedPromptKey,
 } from '../plugins/jev';
 import type { JevTrial } from '../plugins/jevRun';
-import { Advanced, PageHead, PageShell, Panel, Section } from './drawer/frame';
+import { Advanced, PageHead, PageShell, Section } from './drawer/frame';
 import { NavIcon } from './drawer/navIcons';
 import { useDrawerSkin } from './drawer/skinContext';
 import { Icon } from '../studio/icons';
 import { Tip } from './drawer/Tip';
-import { TIPS } from './drawer/tips';
 import { JEV_HEALTH_TEXT as HEALTH_TEXT } from './drawer/globalStatus';
-import { PromptField, TrialTable, type JevControls } from './JevSettings';
-import { DeleteButton } from './pluginFields';
+import { DecisionConnections, type DecisionControls } from './decision/DecisionConnections';
+import { TrialCards } from './decision/TrialCards';
+import { PromptField, type JevControls } from './JevSettings';
 import { SettingGroup, SettingRow } from './settings/SettingRow';
 
 /**
- * 插件抽屉里单独的「Jev 标注」页(specs/2026-10-16-jev-page-and-previous-reply.md 第三节;画布「③ Jev 标注页」):
- * Jev 唯一的设置页。连接(地址、key、测试、模型名)/ 用量(只数 token)/ 哪几路交给 Jev(和插件页同一个设置)/
- * 常用(带上一条回复、立绘和文字同步、说话人门槛)/ 高级(两条队列、通用问法)/ 试判。
- * 各插件页在 Jev 模式下只放自己那道题和门槛,加一行指路到这里(JevSettings.tsx 的 JevPointer)。
+ * 插件抽屉里单独的「Decision 模型」页(设计 docs/superpowers/specs/2026-12-04-decision-models-design.md 第四节):
+ * 游戏皮中间 = 模型连接(列表 + 表单)/ 接管模块 / 常规设置 / 高级设置(说话人阈值 · CG 独立队列 · 判定指令);
+ * 右边 = 逐句调试(逐句小卡)+ 用量(当前连接 + 所有连接合计)。调试台一列。
+ * 代码里还叫 Jev(模式值 'jev'、jev.ts),界面上一律叫 Decision。
+ * 各插件页在 Decision 模式下只放自己那道题和门槛,加一行指路到这里(JevSettings.tsx 的 JevPointer)。
  */
 
 type Notify = (kind: 'ok' | 'error', message: string) => void;
 
-/** 「哪几路交给 Jev」的一行 */
+/** 「接管模块」的一行 */
 export interface JevKindRow {
   kind: JevKind;
   name: string;
@@ -48,18 +49,23 @@ export interface JevKindRow {
 }
 
 const SHARED_LABELS: Record<SharedPromptKey, { label: string; placeholders: ('char' | 'user' | 'n' | 'line')[]; rows: number }> = {
-  state: { label: '通用说明(每次放在最前面)', placeholders: ['char', 'user'], rows: 3 },
-  before: { label: '「上一条回复」的说明(带了上一条回复时接在通用说明后面)', placeholders: ['char', 'user'], rows: 2 },
-  speaker: { label: '说话人题', placeholders: ['n', 'line', 'char', 'user'], rows: 2 },
-  speaker_char: { label: '　选项「角色」的说明', placeholders: ['char', 'user'], rows: 2 },
-  speaker_user: { label: '　选项「玩家」的说明', placeholders: ['char', 'user'], rows: 2 },
-  speaker_other: { label: '　选项「别人」的说明', placeholders: ['char', 'user'], rows: 2 },
-  speaker_none: { label: '　选项「不是说话」的说明', placeholders: ['char', 'user'], rows: 2 },
+  state: { label: '前置通用规则', placeholders: ['char', 'user'], rows: 3 },
+  before: { label: '上下文导语', placeholders: ['char', 'user'], rows: 2 },
+  speaker: { label: '说话人题干', placeholders: ['n', 'line', 'char', 'user'], rows: 2 },
+  speaker_char: { label: '　选项定义：角色', placeholders: ['char', 'user'], rows: 2 },
+  speaker_user: { label: '　选项定义：玩家', placeholders: ['char', 'user'], rows: 2 },
+  speaker_other: { label: '　选项定义：别人', placeholders: ['char', 'user'], rows: 2 },
+  speaker_none: { label: '　选项定义：不是说话', placeholders: ['char', 'user'], rows: 2 },
 };
 
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const PERIODS = [
+  ['today', '今日'],
+  ['week', '近 7 日'],
+  ['month', '本月'],
+  ['all', '累计'],
+] as const;
 
-const looksLikeUrl = (v: string) => /^https?:\/\/[^/\s]+/.test(v.trim());
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function JevPage({
   jev,
@@ -88,7 +94,6 @@ export function JevPage({
     last: s,
   });
   const [busy, setBusy] = useState<string | null>(null);
-  const [tested, setTested] = useState<{ ok: boolean; text: string } | null>(null);
   const [trial, setTrial] = useState<JevTrial | null>(null);
 
   // ---- 用量:进页面、每条回复判完、测试 / 试判以后重读 ----
@@ -101,28 +106,6 @@ export function JevPage({
   }, []);
   useEffect(loadUsage, [loadUsage, s]);
 
-  // ---- 提供方、地址、模型名、key 的草稿 ----
-  const provider: DecisionProvider = keyStatus?.provider ?? 'jev';
-  const providerName = provider === 'google' ? 'Google Decision' : 'Jev';
-  const url = keyStatus?.url ?? '';
-  const defaultUrl =
-    keyStatus?.default_url ??
-    (provider === 'google'
-      ? 'https://generativelanguage.googleapis.com/v1beta/decisions'
-      : 'https://api.typesafe.ai/v1/systemone');
-  const model = keyStatus?.model ?? '';
-  const defaultModel = keyStatus?.default_model ?? (provider === 'google' ? 'gemini-decision-1' : 'jev-latest');
-  const [urlDraft, setUrlDraft] = useState<string | null>(null);
-  const [modelDraft, setModelDraft] = useState<string | null>(null);
-  const [keyDraft, setKeyDraft] = useState('');
-  const urlShown = urlDraft ?? (keyStatus?.url_source === 'settings' ? url : '');
-  const modelShown = modelDraft ?? (keyStatus?.model_source === 'settings' ? model : '');
-  const urlBad = urlShown.trim() !== '' && !looksLikeUrl(urlShown);
-  const oldBackend = keyStatus !== null && keyStatus.url === undefined;
-  const urlEnv = provider === 'google' ? 'GOOGLE_DECISION_BASE_URL' : 'JEV_BASE_URL';
-  const keyEnv = provider === 'google' ? 'GOOGLE_DECISION_API_KEY' : 'JEV_API_KEY';
-  const modelEnv = provider === 'google' ? 'GOOGLE_DECISION_MODEL' : 'JEV_MODEL';
-
   const run = async (what: string, fn: () => Promise<void>) => {
     setBusy(what);
     try {
@@ -133,228 +116,61 @@ export function JevPage({
       setBusy(null);
     }
   };
-  const saveProvider = (next: DecisionProvider) =>
-    run('provider', async () => {
-      if (!jev.onSaveProvider) return;
-      await jev.onSaveProvider(next);
-      setUrlDraft(null);
-      setModelDraft(null);
-      setKeyDraft('');
-      setTested(null);
-      onTested(null);
-      notify('ok', `已切换为 ${next === 'google' ? 'Google Decision' : 'Jev'}`);
-    });
-  const saveEndpoint = (nextUrl: string, nextModel: string) =>
-    run('endpoint', async () => {
-      await jev.onSaveEndpoint(nextUrl.trim(), nextModel.trim());
-      setUrlDraft(null);
-      setModelDraft(null);
-      setTested(null);
-      onTested(null);
-      notify('ok', `已保存 ${providerName} 的地址`);
-    });
-  const saveKey = (key: string) =>
-    run('key', async () => {
-      await jev.onSaveKey(key);
-      setKeyDraft('');
-      setTested(null);
-      onTested(null);
-      notify('ok', key ? `${providerName} 的 key 已保存` : `${providerName} 的 key 已删除`);
-    });
-  const test = async () => {
-    setBusy('test');
-    try {
-      const { ms } = await jev.onTest();
-      setTested({ ok: true, text: `通了 · ${(ms / 1000).toFixed(2)} 秒` });
-      onTested(true);
-    } catch (e) {
-      setTested({ ok: false, text: errText(e) });
-      onTested(false);
-    } finally {
-      setBusy(null);
-      loadUsage();
-    }
+  // 连接表单里的操作:测通了 / 没测通记给左栏圆点;改了连接、key、当前就把「测过没有」清掉;测完重读用量
+  const forget = () => onTested(null);
+  const connections: DecisionControls = {
+    ...jev.connections,
+    create: async (input) => {
+      const made = await jev.connections.create(input);
+      forget();
+      return made;
+    },
+    update: async (id, input) => {
+      await jev.connections.update(id, input);
+      forget();
+    },
+    remove: async (id) => {
+      await jev.connections.remove(id);
+      forget();
+    },
+    setKey: async (id, key) => {
+      await jev.connections.setKey(id, key);
+      forget();
+    },
+    setCurrent: async (id) => {
+      await jev.connections.setCurrent(id);
+      forget();
+    },
+    test: async (id) => {
+      const isCurrent = jev.connections.list?.find((x) => x.id === id)?.current ?? false;
+      try {
+        const r = await jev.connections.test(id);
+        if (isCurrent) onTested(true);
+        return r;
+      } catch (e) {
+        if (isCurrent) onTested(false);
+        throw e;
+      } finally {
+        loadUsage();
+      }
+    },
   };
   const runTrial = () =>
     run('trial', async () => {
       setTrial(await jev.onTrial());
       loadUsage();
     });
+  const everyoneLine =
+    usage && usage !== 'old' ? (
+      <div className="dw-muted dc-usage-sum">
+        全连接总计:今日 {tokenText(usage.everyone.today.tokens)} · 累计 {tokenText(usage.everyone.all.tokens)} token
+      </div>
+    ) : null;
   const setPrompt = (k: SharedPromptKey, v: string | null) => onChangeConfig({ ...config, prompts: { ...config.prompts, [k]: v } });
 
-  const connRows = (
-    <>
-      {jev.onSaveProvider && (
-        <SettingRow
-          label="提供方"
-          control={{
-            kind: 'custom',
-            render: () =>
-              keyStatus?.provider_source === 'env' ? (
-                <span className="jev-fixed">
-                  <code className="pl-code">{providerName}</code> 来自后端环境变量 DECISION_PROVIDER,这里改不了
-                </span>
-              ) : (
-                <div className="set-seg" role="radiogroup" aria-label="判断模型提供方">
-                  {(
-                    [
-                      ['jev', 'Jev (TypeSafe)'],
-                      ['google', 'Google Decision'],
-                    ] as const
-                  ).map(([id, title]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      role="radio"
-                      aria-checked={provider === id}
-                      className={provider === id ? 'on' : ''}
-                      disabled={busy !== null || oldBackend}
-                      onClick={() => provider !== id && void saveProvider(id)}
-                    >
-                      {title}
-                    </button>
-                  ))}
-                </div>
-              ),
-          }}
-          tip="jev_provider"
-        />
-      )}
-      <SettingRow
-        label="地址"
-        control={{
-          kind: 'custom',
-          render: () =>
-            keyStatus?.url_source === 'env' ? (
-              <span className="jev-fixed">
-                <code className="pl-code">{url}</code> 来自后端环境变量 {urlEnv},这里改不了
-              </span>
-            ) : (
-              <>
-                <input
-                  className={`text-input set-text mono${urlBad ? ' bad' : ''}`}
-                  type="text"
-                  aria-label={`${providerName} 的地址`}
-                  value={urlShown}
-                  placeholder={defaultUrl}
-                  disabled={oldBackend}
-                  spellCheck={false}
-                  onChange={(e) => setUrlDraft(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="btn small accent"
-                  disabled={busy !== null || urlDraft === null || urlBad}
-                  onClick={() => void saveEndpoint(urlShown, modelShown)}
-                >
-                  保存
-                </button>
-                {keyStatus?.url_source === 'settings' && (
-                  <button type="button" className="btn small" disabled={busy !== null} onClick={() => void saveEndpoint('', modelShown)}>
-                    恢复官方
-                  </button>
-                )}
-                {urlBad && <span className="set-error">地址要以 http:// 或 https:// 开头</span>}
-                {oldBackend && <span className="set-error">后端还是旧版,重启后端以后才能填地址</span>}
-              </>
-            ),
-        }}
-        tip={`${TIPS.jev_url}${defaultUrl}`}
-      />
-      <SettingRow
-        label="key"
-        control={{
-          kind: 'custom',
-          render: () =>
-            keyStatus?.source === 'env' ? (
-              <span className="jev-fixed">key 来自后端环境变量 {keyEnv},这里改不了</span>
-            ) : (
-              <>
-                <input
-                  className="text-input set-text"
-                  type="password"
-                  autoComplete="off"
-                  aria-label={`${providerName} 的 key`}
-                  placeholder={
-                    keyStatus?.has_key
-                      ? '已设置 · 填新的就换掉'
-                      : provider === 'google'
-                        ? '粘贴 Google AI Studio (Gemini) API key'
-                        : '粘贴 Jev 的 key'
-                  }
-                  value={keyDraft}
-                  onChange={(e) => setKeyDraft(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="btn small accent"
-                  disabled={busy !== null || !keyDraft.trim()}
-                  onClick={() => void saveKey(keyDraft.trim())}
-                >
-                  {keyStatus?.has_key ? '换一个' : '保存'}
-                </button>
-                {/* key 只能写不能读,删了就找不回来:和别处的删除一样点两次 */}
-                {keyStatus?.has_key && <DeleteButton disabled={busy !== null} onConfirm={() => void saveKey('')} />}
-              </>
-            ),
-        }}
-        tip={keyStatus?.has_key ? 'jev_key' : 'jev_key_missing'}
-      />
-      <SettingRow
-        label="测试"
-        control={{
-          kind: 'custom',
-          render: () => (
-            <>
-              <button type="button" className="btn small" disabled={busy !== null || !keyStatus?.has_key} onClick={() => void test()}>
-                {busy === 'test' ? '测试中…' : tested && !tested.ok ? '再测一次' : '测试'}
-              </button>
-              {tested && <span className={tested.ok ? 'jev-ok' : 'set-error'}>{tested.text}</span>}
-            </>
-          ),
-        }}
-        scopes={[]}
-        tip="jev_test"
-      />
-      <SettingRow
-        label="模型名"
-        control={{
-          kind: 'custom',
-          render: () =>
-            keyStatus?.model_source === 'env' ? (
-              <span className="jev-fixed">
-                <code className="pl-code">{model}</code> 来自后端环境变量 {modelEnv},这里改不了
-              </span>
-            ) : (
-              <>
-                <input
-                  className="text-input set-text mono"
-                  type="text"
-                  aria-label={`${providerName} 的模型名`}
-                  value={modelShown}
-                  placeholder={defaultModel}
-                  disabled={oldBackend}
-                  spellCheck={false}
-                  onChange={(e) => setModelDraft(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="btn small"
-                  disabled={busy !== null || modelDraft === null}
-                  onClick={() => void saveEndpoint(urlShown, modelShown)}
-                >
-                  保存
-                </button>
-              </>
-            ),
-        }}
-        tip={`${TIPS.jev_model}${defaultModel}`}
-      />
-    </>
-  );
   const speakerRow = (
     <SettingRow
-      label="说话人门槛"
+      label="说话人阈值"
       control={{
         kind: 'slider',
         min: SPEAKER_THRESHOLD.min,
@@ -372,7 +188,7 @@ export function JevPage({
   );
   const queuesRow = (
     <SettingRow
-      label="两条队列(试用)"
+      label="CG 独立队列"
       control={{ kind: 'toggle' }}
       value={config.twoQueues}
       default={false}
@@ -383,7 +199,7 @@ export function JevPage({
   const promptsBlock = (
     <div className="jev-prompts">
       <span className="jev-prompts-title">
-        通用说明和说话人的问法 <Tip k="jev_prompts" />
+        通用与说话人 <Tip k="jev_prompts" />
       </span>
       {SHARED_PROMPT_KEYS.map((k) => (
         <PromptField
@@ -401,8 +217,8 @@ export function JevPage({
   );
 
   /**
-   * 游戏皮(设计稿 kit/plugins.js P.jev):中间 = 试判(纸面板,空着时一行「最新一条回复 · 交给 Jev 的:…」)+ 用量四格;
-   * 右栏 = 哪几路交给 Jev · 常用(带上一条回复、立绘和文字同步)· 高级(连接 · 说话人门槛 · 两条队列 · 问法)。
+   * 游戏皮:中间 = 模型连接(列表 + 表单)· 接管模块 · 常规设置(上下文句数、画面同步输出)·
+   * 高级设置(说话人阈值 · CG 独立队列 · 判定指令);右边 = 逐句调试(逐句小卡)+ 用量(当前连接 + 所有连接合计)。
    * 调试台里照旧一列(下面那份)。
    */
   function renderGame() {
@@ -410,7 +226,7 @@ export function JevPage({
     const changedPrompts = SHARED_PROMPT_KEYS.some((k) => config.prompts[k] !== null && config.prompts[k] !== undefined);
     const head = (
       <PageHead
-        title="Jev 标注"
+        title="Decision 模型"
         tip="jev_page"
         inUse={{ on: health === 'ok', text: HEALTH_TEXT[health] }}
         tags={[]}
@@ -423,61 +239,58 @@ export function JevPage({
         }
       />
     );
-    const mid = (
+    const usageGrid = (
       <>
-        <Panel
-          title="试判"
-          en="Trial"
-          tip="jev_trial"
-          className="dw-trial"
-          right={
-            <button type="button" className="btn accent" disabled={busy !== null || !keyStatus?.has_key} onClick={() => void runTrial()}>
-              {busy === 'trial' ? '判断中…' : '用最新一条回复试判'}
-            </button>
-          }
-        >
-          {trial ? (
-            <div className="dw-trial-body">
-              <TrialTable trial={trial} kinds={jev.kinds} keep={defaults?.keep ?? '不换'} />
-            </div>
-          ) : (
-            <div className="dw-trial-body dw-blank-in">
-              <NavIcon id="jev" size={28} />
-              <b>{cardName ? `${cardName}最新一条回复` : '最新一条回复'}</b>
-              <span>
-                {keyStatus?.has_key ? `交给 Jev 的:${routed.join(' · ') || '(都是 AI 写)'}` : 'Jev 还没填 key,先在「高级 · 连接」里填'}
-              </span>
-            </div>
-          )}
-        </Panel>
-        <div className="dw-cap2">
-          用量
-          <Tip k="jev_usage" />
-        </div>
         {usage === 'old' ? (
           <div className="dw-muted">后端还是旧版,重启后端以后才有用量。</div>
         ) : (
-          <div className="dw-usage">
-            {(
-              [
-                ['today', '今天'],
-                ['week', '这 7 天'],
-                ['month', '这个月'],
-                ['all', '全部'],
-              ] as const
-            ).map(([k, name]) => (
+          <div className="dw-usage dc-usage-2">
+            {PERIODS.map(([k, name]) => (
               <div key={k}>
                 <div className="k">{name}</div>
-                <div className="n">{usage ? tokenText(usage[k].tokens) : '…'}</div>
-                <div className="s">{usage ? usage[k].requests.toLocaleString() : '…'} 次请求</div>
+                <div className="n">{usage ? tokenText(usage.current[k].tokens) : '…'}</div>
+                <div className="s">{usage ? usage.current[k].requests.toLocaleString() : '…'} 次请求</div>
               </div>
             ))}
           </div>
         )}
+        {everyoneLine}
       </>
     );
+    const connSection = (
+      <Section title="模型连接" en="Model Connections" tip="decision_connections">
+        <DecisionConnections c={connections} notify={notify} />
+      </Section>
+    );
+    const trialSection = (
+      <Section
+        title="逐句调试"
+        en="Sentence Debug"
+        tip="jev_trial"
+        right={
+          <button type="button" className="btn small accent" disabled={busy !== null || !keyStatus?.has_key} onClick={() => void runTrial()}>
+            {busy === 'trial' ? '判断中…' : '测试最新回复'}
+          </button>
+        }
+      >
+        {trial ? (
+          <TrialCards trial={trial} kinds={jev.kinds} connectionName={keyStatus?.connection_name ?? undefined} />
+        ) : (
+          <div className="dc-muted">
+            {keyStatus?.has_key
+              ? `${cardName ? `${cardName}最新一条回复` : '最新一条回复'} · 交给 Decision 的:${routed.join(' · ') || '(都是 AI 写)'}`
+              : '还没有能用的连接,先在左边「模型连接」里新建一条、填好 key'}
+          </div>
+        )}
+      </Section>
+    );
+    const usageSection = (
+      <Section title="用量统计" en="Usage Statistics" tip="jev_usage">
+        {usageGrid}
+      </Section>
+    );
     const kindsSection = (
-      <Section title="哪几路交给 Jev" en="Routes" tip="jev_kinds">
+      <Section title="接管模块" en="Managed Modules" tip="jev_kinds">
         {rows.map((r) => {
           const st = jevKindStatus({
             mode: r.mode,
@@ -502,7 +315,7 @@ export function JevPage({
                     className={r.mode === m ? 'on' : ''}
                     onClick={() => r.mode !== m && r.onChangeMode(m)}
                   >
-                    {m === 'ai' ? 'AI 写' : 'Jev 标'}
+                    {m === 'ai' ? 'AI 写' : 'Decision'}
                   </button>
                 ))}
               </div>
@@ -518,15 +331,15 @@ export function JevPage({
     const common = (
       <>
         {kindsSection}
-        <Section title="常用" en="Common">
+        <Section title="常规设置" en="General">
           <SettingRow
-            label="带上一条回复"
+            label="上下文句数"
             control={{
               kind: 'slider',
               min: JEV_BEFORE_LINES.min,
               max: JEV_BEFORE_LINES.max,
               step: 1,
-              format: (v) => (v === 0 ? '不带' : `${v} 句`),
+              format: (v) => (v === 0 ? '关闭' : `${v} 句`),
             }}
             value={config.beforeLines}
             default={JEV_BEFORE_LINES.default}
@@ -534,7 +347,7 @@ export function JevPage({
             tip="jev_before"
           />
           <SettingRow
-            label="立绘和文字同步"
+            label="画面同步输出"
             control={{ kind: 'toggle' }}
             value={config.syncText}
             default={true}
@@ -548,19 +361,16 @@ export function JevPage({
       <Advanced
         pageId="jev"
         tabs={[
-          { id: 'conn', name: '连接' },
-          { id: 'speaker', name: '说话人门槛' },
-          { id: 'queues', name: '两条队列' },
+          { id: 'speaker', name: '说话人阈值' },
+          { id: 'queues', name: 'CG 独立队列' },
           {
             id: 'prompts',
-            name: '问法',
+            name: '判定指令',
             badge: changedPrompts ? '改过' : String(SHARED_PROMPT_KEYS.length),
           },
         ]}
         render={(tab) =>
-          tab === 'conn' ? (
-            <div className="dw-tab-stack">{connRows}</div>
-          ) : tab === 'speaker' ? (
+          tab === 'speaker' ? (
             speakerRow
           ) : tab === 'queues' ? (
             queuesRow
@@ -570,7 +380,15 @@ export function JevPage({
         }
       />
     );
-    return <PageShell head={head} preview={mid} common={common} advanced={advanced} />;
+    const settingsColumn = (
+      <>
+        {connSection}
+        {common}
+        {advanced}
+      </>
+    );
+    // PageShell 的游戏皮:preview 放中间、common 放右边 —— 这一页反过来用:设置在中间,按段测试在右边
+    return <PageShell head={head} preview={settingsColumn} common={<>{trialSection}{usageSection}</>} />;
   }
 
   if (game) return renderGame();
@@ -578,7 +396,7 @@ export function JevPage({
   return (
     <div className="jev-page">
       <PageHead
-        title="Jev 标注"
+        title="Decision 模型"
         tip="jev_page"
         inUse={{ on: health === 'ok', text: HEALTH_TEXT[health] }}
         tags={[]}
@@ -591,32 +409,11 @@ export function JevPage({
         }
       />
 
-      <SettingGroup title="连接">{connRows}</SettingGroup>
-
-      <SettingGroup title="用量" tip="jev_usage">
-        {usage === 'old' ? (
-          <div className="jev-usage-note">后端还是旧版,重启后端以后才有用量。</div>
-        ) : (
-          <div className="jev-usage">
-            {(
-              [
-                ['today', '今天'],
-                ['week', '这 7 天'],
-                ['month', '这个月'],
-                ['all', '全部'],
-              ] as const
-            ).map(([k, name]) => (
-              <div key={k} className="jev-usage-tile">
-                <span className="jev-usage-name">{name}</span>
-                <span className="jev-usage-num">{usage ? tokenText(usage[k].tokens) : '…'}</span>
-                <span className="jev-usage-sub">token · {usage ? usage[k].requests.toLocaleString() : '…'} 次请求</span>
-              </div>
-            ))}
-          </div>
-        )}
+      <SettingGroup title="模型连接" tip="decision_connections">
+        <DecisionConnections c={connections} notify={notify} />
       </SettingGroup>
 
-      <SettingGroup title="哪几路交给 Jev" tip="jev_kinds">
+      <SettingGroup title="接管模块" tip="jev_kinds">
         {rows.map((r) => (
           <div key={r.kind} className="jev-kind-row">
             <span className="set-label">{r.name}</span>
@@ -630,7 +427,7 @@ export function JevPage({
                   className={r.mode === m ? 'on' : ''}
                   onClick={() => r.mode !== m && r.onChangeMode(m)}
                 >
-                  {m === 'ai' ? 'AI 写' : 'Jev 标'}
+                  {m === 'ai' ? 'AI 写' : 'Decision'}
                 </button>
               ))}
             </div>
@@ -650,15 +447,15 @@ export function JevPage({
         ))}
       </SettingGroup>
 
-      <SettingGroup title="常用" tip="jev_common">
+      <SettingGroup title="常规设置" tip="jev_common">
         <SettingRow
-          label="带上一条回复"
+          label="上下文句数"
           control={{
             kind: 'slider',
             min: JEV_BEFORE_LINES.min,
             max: JEV_BEFORE_LINES.max,
             step: 1,
-            format: (v) => (v === 0 ? '不带' : `${v} 句`),
+            format: (v) => (v === 0 ? '关闭' : `${v} 句`),
           }}
           value={config.beforeLines}
           default={JEV_BEFORE_LINES.default}
@@ -666,7 +463,7 @@ export function JevPage({
           tip="jev_before"
         />
         <SettingRow
-          label="立绘和文字同步"
+          label="画面同步输出"
           control={{ kind: 'toggle' }}
           value={config.syncText}
           default={true}
@@ -678,15 +475,15 @@ export function JevPage({
 
       <details className="jev-advanced">
         <summary>
-          高级 <Tip k="jev_advanced" />
+          高级设置 <Tip k="jev_advanced" />
         </summary>
-        <SettingGroup title="高级">
+        <SettingGroup title="高级设置">
           {queuesRow}
           {promptsBlock}
         </SettingGroup>
       </details>
 
-      <SettingGroup title="试判" tip="jev_trial">
+      <SettingGroup title="逐句调试" tip="jev_trial">
         <div className="jev-trial">
           <button
             type="button"
@@ -694,10 +491,27 @@ export function JevPage({
             disabled={busy !== null || !keyStatus?.has_key}
             onClick={() => void runTrial()}
           >
-            {busy === 'trial' ? '判断中…' : '用最新一条回复试判'}
+            {busy === 'trial' ? '判断中…' : '测试最新回复'}
           </button>
-          {trial && <TrialTable trial={trial} kinds={jev.kinds} keep={defaults?.keep ?? '不换'} />}
+          {trial && <TrialCards trial={trial} kinds={jev.kinds} connectionName={keyStatus?.connection_name ?? undefined} />}
         </div>
+      </SettingGroup>
+
+      <SettingGroup title="用量统计" tip="jev_usage">
+        {usage === 'old' ? (
+          <div className="jev-usage-note">后端还是旧版,重启后端以后才有用量。</div>
+        ) : (
+          <div className="jev-usage">
+            {PERIODS.map(([k, name]) => (
+              <div key={k} className="jev-usage-tile">
+                <span className="jev-usage-name">{name}</span>
+                <span className="jev-usage-num">{usage ? tokenText(usage.current[k].tokens) : '…'}</span>
+                <span className="jev-usage-sub">token · {usage ? usage.current[k].requests.toLocaleString() : '…'} 次请求</span>
+              </div>
+            ))}
+          </div>
+        )}
+        {everyoneLine}
       </SettingGroup>
     </div>
   );

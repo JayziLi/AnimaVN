@@ -45,7 +45,8 @@ export interface NavInput {
 
 /** 全局组的四页,固定这个先后 */
 export const GLOBAL_PAGES: readonly { id: GlobalPageId; name: string }[] = [
-  { id: 'jev', name: 'Jev 标注' },
+  // 游戏皮左栏只有 190px,「Decision 模型」放不下右边的状态字;页标题仍是「Decision 模型」
+  { id: 'jev', name: 'Decision' },
   { id: 'tts', name: '语音服务' },
   { id: 'autofill', name: '自动补块' },
   { id: 'engine', name: '表情认法' },

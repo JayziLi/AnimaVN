@@ -188,6 +188,8 @@ class LineDecision:
     # 问了才有:登记的那道题的第一档 / 第二档
     tone: str | None = None
     confidence: dict[str, float] = field(default_factory=dict)
+    # 选了别的但把握没过门槛、所以没换的:{"bg": ("食堂", 0.42)}(按段测试显示成淡的小签)
+    near: dict[str, tuple[str, float]] = field(default_factory=dict)
 
 
 def _snippet(text: str) -> str:
@@ -381,15 +383,17 @@ def _two_level_decision(q: TwoLevel, answers: dict, name: str) -> tuple[str | No
     return (q.first if first >= q.min_first else q.second), first
 
 
-def _cg_decision(inp: AnnotateInput, answers: dict, name: str) -> tuple[str | None, bool, float]:
-    """(换成哪张, 要不要收起, 把握)。
+def _cg_decision(
+    inp: AnnotateInput, answers: dict, name: str
+) -> tuple[str | None, bool, float, tuple[str, float] | None]:
+    """(换成哪张, 要不要收起, 把握, 没过门槛时最高的那张和加起来的把握)。
 
     几张相似的 CG(海边散步 / 海边烟花)会把把握分掉:Jev 明明选对了,每张却只有 0.4,
     单看一张永远过不了门槛。所以「换」看所有别的 CG 的把握加起来,够了就换成其中最高的那张;
     「收起」看「不显示CG」一项。实测这样比只看选中那张多对 2.6 个点(设计文档第五节)"""
     a = answers.get(name)
     if not isinstance(a, dict):
-        return None, False, 0.0
+        return None, False, 0.0, None
     probs = a.get("probabilities") if isinstance(a.get("probabilities"), dict) else {}
     labels = {c.label for c in inp.cgs if c.label != inp.scene.cg}
     off = cg_off_key(inp.cgs)
@@ -399,12 +403,14 @@ def _cg_decision(inp: AnnotateInput, answers: dict, name: str) -> tuple[str | No
         probs = {c: _num(a.get("confidence"))} if isinstance(c, str) else {}
     probs = {k: float(v) for k, v in probs.items() if isinstance(v, (int, float))}
     if probs.get(off, 0.0) >= inp.thresholds.cg:
-        return None, inp.scene.cg is not None, probs[off]
+        return None, inp.scene.cg is not None, probs[off], None
     others = {k: v for k, v in probs.items() if k in labels}
     total = sum(others.values())
     if others and total >= inp.thresholds.cg:
-        return max(others, key=lambda k: others[k]), False, total
-    return None, False, 0.0
+        return max(others, key=lambda k: others[k]), False, total, None
+    if others:
+        return None, False, 0.0, (max(others, key=lambda k: others[k]), total)
+    return None, False, 0.0, None
 
 
 def decide(inp: AnnotateInput, answers: dict) -> list[LineDecision]:
@@ -421,12 +427,15 @@ def decide(inp: AnnotateInput, answers: dict) -> list[LineDecision]:
         speaker = emotion = bg = bgm = cg = tone = None
         cg_off = False
         conf: dict[str, float] = {}
+        near: dict[str, tuple[str, float]] = {}
         if _is_dialogue(inp, i):
             if inp.ask_speaker:
                 who, who_conf = _choice(answers, f"s{n}", {"char", "user", "other", "none"})
                 speaker = who if who and who != "char" and who_conf >= t.speaker else "char"
                 if who:
                     conf["speaker"] = who_conf
+                if who and who != "char" and who_conf < t.speaker:
+                    near["speaker"] = (who, who_conf)
             if inp.emotions and speaker in ("char", None):
                 emotion, e_conf = _choice(answers, f"e{n}", emotions)
                 if emotion:
@@ -441,14 +450,20 @@ def decide(inp: AnnotateInput, answers: dict) -> list[LineDecision]:
                 if where and where != keep_key(inp.bgs) and where != inp.scene.bg and p >= t.bg:
                     bg, bg_done = where, True
                     conf["bg"] = p
+                elif where and where != keep_key(inp.bgs) and where != inp.scene.bg:
+                    near["bg"] = (where, p)
             if not bgm_done:
                 tune, p = _choice(answers, f"bgm{n}", bgms)
                 if tune and tune != keep_key(inp.bgms) and tune != inp.scene.bgm and p >= t.bgm:
                     bgm, bgm_done = tune, True
                     conf["bgm"] = p
+                elif tune and tune != keep_key(inp.bgms) and tune != inp.scene.bgm:
+                    near["bgm"] = (tune, p)
         if inp.cgs:
-            cg, cg_off, p = _cg_decision(inp, answers, f"cg{n}")
+            cg, cg_off, p, cg_near = _cg_decision(inp, answers, f"cg{n}")
             if cg or cg_off:
                 conf["cg"] = p
-        out.append(LineDecision(i, speaker, emotion, bg, bgm, cg, cg_off, tone, conf))
+            elif cg_near:
+                near["cg"] = cg_near
+        out.append(LineDecision(i, speaker, emotion, bg, bgm, cg, cg_off, tone, conf, near))
     return out

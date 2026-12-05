@@ -1,0 +1,45 @@
+/* Decision 模型页:连接列表(中间)、按段测试的逐句小卡(右边)。颜色用调试台的变量(--text-dim、--border、--accent…),游戏皮在 drawerGame.css 里把它们换成纸色 */
+.dc-conns { display: flex; flex-direction: column; gap: 8px; }
+.dc-list { display: flex; flex-direction: column; gap: 2px; }
+.dc-row { display: flex; align-items: center; gap: 8px; border-radius: 6px; padding: 2px 4px; }
+.dc-row.sel { background: var(--bg-hover); }
+.dc-row-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 6px 4px; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.dc-cur { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--text-faint); flex: none; }
+.dc-cur.on { background: var(--accent); border-color: var(--accent); }
+.dc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc-fmt { font-size: 11px; padding: 0 6px; border-radius: 4px; border: 1px solid var(--border); color: var(--text-dim); flex: none; }
+.dc-dot { width: 7px; height: 7px; border-radius: 50%; margin-left: auto; flex: none; background: var(--text-faint); }
+.dc-dot.ok { background: #4caf50; }
+.dc-dot.bad, .dc-dot.missing { background: #e0a030; }
+.dc-cur-text { font-size: 12px; color: var(--accent); padding: 0 8px; }
+.dc-new { position: relative; }
+.dc-menu { position: absolute; z-index: 5; top: 100%; left: 0; margin-top: 4px; min-width: 200px; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15); padding: 4px; }
+.dc-menu button { display: flex; justify-content: space-between; gap: 12px; background: none; border: 0; padding: 6px 8px; border-radius: 4px; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.dc-menu button:hover { background: var(--bg-hover); }
+.dc-menu button span { color: var(--text-faint); font-size: 12px; }
+.dc-form { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--border); padding-top: 8px; }
+.dc-form-title { font-weight: 600; }
+.dc-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 4px; }
+.dc-test { font-size: 12px; word-break: break-all; }
+.dc-test.ok { color: #4caf50; }
+.dc-test.bad { color: #d9822b; }
+.dc-muted { color: var(--text-faint); font-size: 13px; }
+
+.dc-trial { display: flex; flex-direction: column; gap: 8px; }
+.dc-trial-sum { font-size: 12px; color: var(--text-faint); }
+.dc-line { border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; }
+.dc-line.failed { border-color: #e0a030; }
+.dc-line-text { display: flex; gap: 6px; font-size: 13px; line-height: 1.45; }
+.dc-line-text b { flex: none; color: var(--text-faint); font-weight: 600; }
+.dc-line-text span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.dc-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.dc-chip { font-size: 11px; padding: 1px 6px; border-radius: 10px; background: var(--bg-hover); }
+.dc-chip.faint { opacity: 0.5; }
+.dc-chip.warn { background: rgba(224, 160, 48, 0.2); }
+
+/* 用量:游戏皮右栏只有 352px,四格排成 2×2;合计那行在调试台里和格子对齐 */
+.dw-game .dw-usage.dc-usage-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dw-game .dw-usage.dc-usage-2 > div:nth-child(3) { border-left: none; }
+.dw-game .dw-usage.dc-usage-2 > div:nth-child(n + 3) { border-top: 1px solid var(--av-hair-2); }
+.dc-usage-sum { font-size: 12px; padding-top: 6px; }
+.jev-page .dc-usage-sum { padding: 0 12px 12px; }

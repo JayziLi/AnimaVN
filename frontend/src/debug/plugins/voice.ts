@@ -295,11 +295,11 @@ export function voiceSkipReason(
   o: { streamingLast: boolean; pendingTag: boolean; jevPending?: boolean; jev?: boolean },
 ): string {
   if (ln.player) return '玩家台词,不念';
-  if (ln.untagged) return o.jev ? 'Jev 判成不是角色说的,不念' : '没写立绘标签,不算角色的台词,不念';
+  if (ln.untagged) return o.jev ? 'Decision 模型判成不是角色说的,不念' : '没写立绘标签,不算角色的台词,不念';
   if (!ln.speaker) return '旁白,不念';
   if (!profile) return `没有「${ln.speaker}」的声音`;
   if (o.streamingLast) return '还在写,写完再念';
-  if (o.jevPending) return 'Jev 还在判这句,判完再念';
+  if (o.jevPending) return 'Decision 模型还在判这句,判完再念';
   if (speechText(ln, profile.text_lang) === null) {
     return isJaLang(profile.text_lang) ? '缺日语,没念' : '只有日语,中文声音不念';
   }

@@ -276,7 +276,7 @@ export function ConsoleView({
               <p className="cv-note cv-jevnote">
                 {STAR}
                 <span>
-                  这条的{(jev.kinds ?? []).map((k) => kindName(k)).join('、')}标签是 Jev 标的:判了 {jev.lines} 句、{jev.requests} 次请求、最慢{' '}
+                  这条的{(jev.kinds ?? []).map((k) => kindName(k)).join('、')}标签是 Decision 标的:判了 {jev.lines} 句、{jev.requests} 次请求、最慢{' '}
                   {(jev.maxMs / 1000).toFixed(2)} 秒、
                   {/* 只数 token 不算钱:走中转的价格各不一样 */}
                   {jev.tokens.toLocaleString()} token

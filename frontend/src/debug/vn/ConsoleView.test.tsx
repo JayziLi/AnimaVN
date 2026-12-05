@@ -88,7 +88,7 @@ describe('ConsoleView', () => {
 
   it('Jev 的正常说明是普通字色,没判成才红、并给原文', () => {
     const fine = renderToStaticMarkup(<ConsoleView {...props(reply(jevStats()))} />);
-    expect(fine).toContain('是 Jev 标的');
+    expect(fine).toContain('是 Decision 标的');
     expect(fine).toContain('1,234 token');
     // 只有「惊讶」那一个红的,Jev 说明不红
     expect(fine.match(/class="cv-err"/g)).toHaveLength(1);

@@ -123,7 +123,7 @@ function TryPanel({ p, t }: { p: TryProps; t: Tried }) {
           value={t.input}
           onChange={t.setInput}
           placeholder="输入一句,比如 走吧,去万民堂"
-          button={busy ? '问 Jev 中…' : '问 Jev'}
+          button={busy ? '问 Decision 中…' : '问 Decision'}
           disabled={busy || noKey || !t.input.trim() || bgs.length < 2}
           onTry={() => void t.askJev()}
           recent={recentLines}
@@ -137,7 +137,7 @@ function TryPanel({ p, t }: { p: TryProps; t: Tried }) {
           }
         />
       )}
-      {mode === 'jev' && bgs.length < 2 && <div className="dw-muted">只有一张背景,Jev 没得挑。</div>}
+      {mode === 'jev' && bgs.length < 2 && <div className="dw-muted">只有一张背景,Decision 模型没得挑。</div>}
       {error && <div className="dw-bad">{error}</div>}
       {result && (
         <div className="dw-result">

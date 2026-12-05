@@ -129,10 +129,10 @@ export function jevKindStatus(o: {
 }): string {
   if (!o.powerOn) return '插件关着';
   if (o.inUse) {
-    const base = o.mode === 'jev' ? '在用' : '这张卡另设成 Jev 标 · 在用';
+    const base = o.mode === 'jev' ? '在用' : '这张卡另设成 Decision · 在用';
     return o.noAssets ? `${base} · 这张卡没有能出的 CG,不判` : base;
   }
-  if (o.mode === 'jev') return o.hasKey ? '这张卡另设成 AI 写' : '还没填 key,照旧由 AI 写';
+  if (o.mode === 'jev') return o.hasKey ? '这张卡另设成 AI 写' : '还没连好,照旧由 AI 写';
   return 'AI 写';
 }
 
@@ -286,6 +286,8 @@ export interface JevDecision {
   /** 这句判的档(卡带登记的两档题)。问了(ask_tone)才有 */
   tone?: string | null;
   confidence: Record<string, number>;
+  /** 选了别的但把握没过门槛、所以没换的(按段测试显示成淡的):{ bg: ['食堂', 0.42] }。后端是旧版时没有 */
+  near?: Record<string, [string, number]>;
 }
 
 /** 写标签用的模板:插件里设的格式 */

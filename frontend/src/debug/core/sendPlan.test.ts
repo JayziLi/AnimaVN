@@ -239,7 +239,7 @@ describe('autoRows', () => {
       { identifier: 'anima_player', name: '别替玩家说话 · 插件', reason: 'ai' as const },
     ];
     expect(autoRows(plan, auto)).toEqual([
-      { identifier: 'anima_sprite', name: '立绘指令 · 插件', note: '预设里没有 · 先按 AI 写(Jev 还没填 key)' },
+      { identifier: 'anima_sprite', name: '立绘指令 · 插件', note: '预设里没有 · 先按 AI 写(当前连接还没填 key)' },
       { identifier: 'anima_lang', name: '外语指令 · 插件', note: '预设里没有 · 精简版' },
       { identifier: 'anima_player', name: '别替玩家说话 · 插件', note: '预设里没有' },
     ]);

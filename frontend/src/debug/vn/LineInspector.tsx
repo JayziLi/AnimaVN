@@ -478,7 +478,7 @@ export function LineInspector({
   const rows: Row[] = [];
   /** [名字, 显示的内容, 悬停看到的全文, 能试听的参考音频路径] */
   const push = (k: string, v: string, full?: string, refPath?: string) => rows.push({ k, v, full, refPath });
-  if (jev) push('标签来源', jevPending ? 'Jev 标注(这句还在判)' : 'Jev 标注');
+  if (jev) push('标签来源', jevPending ? 'Decision 标注(这句还在判)' : 'Decision 标注');
   if (profile) push('声音', `${profile.name} · 念${langName(profile.text_lang)}`);
   push('这句的标签', own.length ? own.map((h) => h.raw).join(' ') : '没有(立绘标签不在这句上)');
   push(

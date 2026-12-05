@@ -295,9 +295,9 @@ cd frontend; npm install; cd ..
 - 当前接入 NovelAI，需配置 NovelAI 订阅及一个便宜的聊天模型（用来把剧情写成画面），完整配置步骤见 **[接入生图](docs/plugins/image-gen.md)**。
 
 <details>
-<summary><b>可选扩展：Jev 高精度标注</b></summary>
+<summary><b>可选扩展：Decision 模型标注</b></summary>
 
-默认由主模型自主输出立绘与场景指令。若需更稳定的演出判定，可在「插件」中启用 [TypeSafe Jev](https://typesafe.ai) 标注模型：主模型专注文学创作，由 Jev 独立判断说话人、微表情、换景与切歌（单次判定约 0.2 秒，每条回复约 $0.001），并能精准识别玩家发言而不替玩家配音换表情。
+默认由主模型自主输出立绘与场景指令。若需更稳定的演出判定，可在「插件 → Decision」中接入决策模型（[TypeSafe Jev](https://typesafe.ai)、OpenRouter、阿里百炼，或 Google / OpenAI 的决策接口，填中转地址也行）：主模型专注文学创作，由决策模型独立判断说话人、微表情、换景与切歌（Jev 单次判定约 0.2 秒，每条回复约 $0.001），并能精准识别玩家发言而不替玩家配音换表情。
 </details>
 
 ---
@@ -345,7 +345,7 @@ AnimaVN/
 │  │  ├─ llm/                LLM 连接层（OpenAI 兼容、Anthropic、Mock）
 │  │  ├─ tts/                TTS 驱动（GPT-SoVITS、IndexTTS）与音频缓存
 │  │  ├─ emotion/            表情兜底匹配（bge-small-zh ONNX，轻量 CPU 运算）
-│  │  └─ annotate/           Jev 智能标注插件
+│  │  └─ annotate/           Decision 模型标注插件
 │  ├─ scripts/               数据迁移、素材模型下载与数据导入导出脚本
 │  ├─ tests/                 自动化单元测试（内存数据库 + Mock）
 │  └─ data/                  用户数据目录（animabackend.db，不入版本控制）
@@ -406,7 +406,7 @@ AnimaBackend/.venv/Scripts/python -m pytest packaging/windows/tests
 
 1. **检查素材**：在「插件」面板查看「立绘」后方圆点，若为空心说明当前角色尚未配置立绘，请至卡编辑器上传。
 2. **检查开关**：确认「插件 → 立绘」总开关已开启。
-3. **检查提示词指令**：在调试台查看模型返回的原文台词前是否包含 `<sprite:…>` 标签。若无，查看预设左栏立绘指令是否标记为「这次不发」；部分小模型遵循力较弱，建议更换模型或在立绘面板启用「Jev 标注」。
+3. **检查提示词指令**：在调试台查看模型返回的原文台词前是否包含 `<sprite:…>` 标签。若无，查看预设左栏立绘指令是否标记为「这次不发」；部分小模型遵循力较弱，建议更换模型或在立绘面板切换为「Decision」。
 </details>
 
 <details>

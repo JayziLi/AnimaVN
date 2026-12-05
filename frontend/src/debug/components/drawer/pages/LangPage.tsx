@@ -173,7 +173,7 @@ export function LangPage(p: {
       </Section>
     ) : null;
   const common = (
-    <Section title="常用" en="Common">
+    <Section title="常规设置" en="General">
       <SettingRow
         label="字幕"
         tip="subtitle"
@@ -237,7 +237,7 @@ export function LangPage(p: {
           </div>
         ) : (
           <div className="dw-tab-stack">
-            <TabTitle title="标签交给 Jev 时发的精简版" tip="lang_short" />
+            <TabTitle title="标签交给 Decision 时发的精简版" tip="lang_short" />
             {/* 改过的模板:去掉单独一行的标签和讲标签的句子(plugins/jev.ts 的 jevLangPrompt) */}
             {changed && !send ? (
               <div className="dw-muted">改过的模板去掉单独一行的标签和讲标签的句子,别的照原文发。</div>

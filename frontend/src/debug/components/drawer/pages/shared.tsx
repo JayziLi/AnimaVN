@@ -94,7 +94,7 @@ export function ModeSwitch({ name, mode, onChange }: { name: string; mode: TagMo
             className={mode === m ? 'on' : ''}
             onClick={() => mode !== m && onChange(m)}
           >
-            {m === 'ai' ? 'AI 写' : 'Jev 标'}
+            {m === 'ai' ? 'AI 写' : 'Decision'}
           </button>
         ))}
       </span>
@@ -103,15 +103,15 @@ export function ModeSwitch({ name, mode, onChange }: { name: string; mode: TagMo
   );
 }
 
-/** 选了 Jev 标但用不上 Jev 时页头下面那一行小字(要不要画看 pageModel.ts 的 jevKeyMissing) */
+/** 选了 Decision 但用不上时页头下面那一行小字(要不要画看 pageModel.ts 的 jevKeyMissing) */
 export function JevKeyNote({ jev }: { jev: JevControls }) {
-  if (jev.defaults === null) return <>后端还是旧版,不认 Jev 标注,现在先按 AI 写</>;
+  if (jev.defaults === null) return <>后端还是旧版,不认 Decision 模型,现在先按 AI 写</>;
   return (
     <>
-      Jev 还没填 key,现在先按 AI 写
+      {jev.keyStatus?.connection_name ? '当前 Decision 连接还没填 key' : '还没选 Decision 连接'},现在先按 AI 写
       {jev.openPage && (
         <button type="button" className="dw-inline-link" onClick={jev.openPage}>
-          去填
+          去设置
         </button>
       )}
     </>

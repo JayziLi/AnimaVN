@@ -195,7 +195,7 @@ function TryPanel({ p, t, face }: { p: TryProps; t: Tried; face: (s: PackSprite 
         value={t.line}
         onChange={t.setLine}
         placeholder="输入一句台词"
-        button={busy ? '问 Jev 中…' : '问 Jev'}
+        button={busy ? '问 Decision 中…' : '问 Decision'}
         disabled={busy || noKey || !t.line.trim()}
         onTry={() => void t.askJev()}
         recent={recentLines}
@@ -216,7 +216,7 @@ function TryPanel({ p, t, face }: { p: TryProps; t: Tried; face: (s: PackSprite 
             <span className="dw-result-name">{jevResult.emotion ?? '没判出表情'}</span>
             <span className="dw-result-tags">
               {jevResult.speaker && jevResult.speaker !== 'char' && (
-                <span className="dw-chip">Jev 觉得是{SPEAKER_TEXT[jevResult.speaker] ?? jevResult.speaker}</span>
+                <span className="dw-chip">Decision 觉得是{SPEAKER_TEXT[jevResult.speaker] ?? jevResult.speaker}</span>
               )}
             </span>
           </div>

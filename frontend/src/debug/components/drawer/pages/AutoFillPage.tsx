@@ -39,7 +39,7 @@ export function AutoFillPage({
       commonFirst
       head={<PageHead title="自动补块" tip="autofill" inUse={{ on: autoFill, text: autoFill ? '开着' : '关着' }} tags={[]} />}
       common={
-        <Section title="常用" en="Common">
+        <Section title="常规设置" en="General">
           <SettingRow label="缺块时补上" control={{ kind: 'toggle' }} value={autoFill} default={true} onChange={onChange} />
         </Section>
       }

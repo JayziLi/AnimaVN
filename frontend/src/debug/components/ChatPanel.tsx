@@ -397,11 +397,11 @@ function MessageRow({
             onClick={() => setShowOriginal((v) => !v)}
             title={
               original
-                ? '现在显示的是模型写的原文。点一下看合并了 Jev 标注的'
-                : `${jevNames}标签是 Jev 标的(框起来的那些),另外存着,模型原文没动。点一下看原文`
+                ? '现在显示的是模型写的原文。点一下看合并了 Decision 标注的'
+                : `${jevNames}标签是 Decision 标的(框起来的那些),另外存着,模型原文没动。点一下看原文`
             }
           >
-            {original ? '原文 · 点回 Jev 标注' : `Jev 标注 · ${jevNames} · 看原文`}
+            {original ? '原文 · 点回 Decision 标注' : `Decision 标注 · ${jevNames} · 看原文`}
             {view.dropped > 0 && ` · ${view.dropped} 句改过`}
           </button>
         )}
@@ -490,7 +490,7 @@ function MessageRow({
             </button>
             <span className="chat-edit-hint">
               Esc 取消 · 改动只写进当前分支
-              {info?.jev?.notes && ' · 这里是模型原文,Jev 的标签另外存着;改过的句子对不上,它的标签就去掉'}
+              {info?.jev?.notes && ' · 这里是模型原文,Decision 的标签另外存着;改过的句子对不上,它的标签就去掉'}
             </span>
           </div>
         </>

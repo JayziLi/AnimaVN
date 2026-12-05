@@ -207,7 +207,7 @@ export interface AutoBlockInfo {
 export function autoRows(plan: readonly BlockSend[], auto: readonly AutoBlockInfo[]) {
   return auto.map((a) => {
     const short = plan.some((b) => b.identifier === a.identifier && b.state === 'auto' && b.short);
-    const note = ['预设里没有', ...(short ? ['精简版'] : []), ...(a.reason === 'no-key' ? ['先按 AI 写(Jev 还没填 key)'] : [])];
+    const note = ['预设里没有', ...(short ? ['精简版'] : []), ...(a.reason === 'no-key' ? ['先按 AI 写(当前连接还没填 key)'] : [])];
     return { identifier: a.identifier, name: a.name, note: note.join(' · ') };
   });
 }

@@ -48,7 +48,7 @@ const THUMB_W = 480;
 const BG_W = 320;
 
 const HELP =
-  '游戏里点对话区旁边的画笔(右键 / 长按先设置),或者开着自动出图,画出来的图都先进相册,包括「换一张」换掉的。点 ☆ 收藏才会放进 CG 包,AI / Jev 以后能直接选它。';
+  '游戏里点对话区旁边的画笔(右键 / 长按先设置),或者开着自动出图,画出来的图都先进相册,包括「换一张」换掉的。点 ☆ 收藏才会放进 CG 包,AI / Decision 以后能直接选它。';
 
 const blob = (sha: string, w: number) => apiUrl(`/api/blobs/${sha}?w=${w}`);
 
@@ -129,7 +129,7 @@ export function MenuAlbum({ store, cardName, kept, saves, currentChatId, swipeOf
   else if (loading) body = <Note title="读取中…" />;
   else if (drawn.length === 0) body = <Note title="还没画过图" text="画笔画出来的都会进这里" />;
   else if (shown.length === 0) {
-    body = <Note title="还没有收藏" text="点图右上角的 ☆ 收藏进 CG 包,游戏里 AI / Jev 才选得到" />;
+    body = <Note title="还没有收藏" text="点图右上角的 ☆ 收藏进 CG 包,游戏里 AI / Decision 才选得到" />;
   } else {
     body = groups.map((g) => (
       <section key={g.id} className="ma-group">
@@ -457,7 +457,7 @@ function Viewer({
           <button
             type="button"
             className={`av-btn${entry.kept ? ' on' : ''}`}
-            title="放进这张卡的「AI 生图」CG 包,以后 AI / Jev 能直接选"
+            title="放进这张卡的「AI 生图」CG 包,以后 AI / Decision 能直接选"
             aria-disabled={entry.kept || keeping}
             onClick={() => !entry.kept && !keeping && onKeep(entry)}
           >

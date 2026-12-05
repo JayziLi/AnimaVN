@@ -257,7 +257,7 @@ export function StudioAlbum({ store, cardName, kept, openSettings }: StudioAlbum
             游戏里点对话框旁边的画笔(右键 / 长按先设置),或者开着自动出图,画出来的图都先进这里的相册。
           </p>
           <p className="st-inspector-hint sa-intro">
-            点图右上角的 ☆ 收藏进「AI 生图 · {cardName.trim() || '卡名'}」CG 包,游戏里 AI / Jev 才选得到它;导入的现成 CG 在「CG」那一栏。
+            点图右上角的 ☆ 收藏进「AI 生图 · {cardName.trim() || '卡名'}」CG 包,游戏里 AI / Decision 才选得到它;导入的现成 CG 在「CG」那一栏。
           </p>
         </Inspector>
       </>

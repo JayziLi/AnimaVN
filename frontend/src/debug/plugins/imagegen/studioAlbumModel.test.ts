@@ -234,10 +234,10 @@ describe('右栏的字', () => {
   it('收藏状态', () => {
     const [a, b] = albumEntries([img('a', { kept_asset_id: 'x1' }), img('b')], [cg('x1', { label: '肩头星夜倚' }), cg('x3')]);
     const orphan = albumEntries([], [cg('x3')])[0];
-    expect(keptText(b)).toBe('还没收藏,游戏里 AI / Jev 选不到它');
-    expect(keptText(a)).toBe('已收藏 · CG 名「肩头星夜倚」· 游戏里 AI / Jev 能选它');
-    expect(keptText(albumEntries([img('a', { kept_asset_id: 'x1' })], null)[0])).toBe('已收藏 · 游戏里 AI / Jev 能选它');
-    expect(keptText(orphan)).toBe('已收藏 · CG 名「CGx3」· 游戏里 AI / Jev 能选它');
+    expect(keptText(b)).toBe('还没收藏,游戏里 AI / Decision 选不到它');
+    expect(keptText(a)).toBe('已收藏 · CG 名「肩头星夜倚」· 游戏里 AI / Decision 能选它');
+    expect(keptText(albumEntries([img('a', { kept_asset_id: 'x1' })], null)[0])).toBe('已收藏 · 游戏里 AI / Decision 能选它');
+    expect(keptText(orphan)).toBe('已收藏 · CG 名「CGx3」· 游戏里 AI / Decision 能选它');
   });
 
   it('旁白:画面描述截短,没写用标题;只在包里的用构图', () => {

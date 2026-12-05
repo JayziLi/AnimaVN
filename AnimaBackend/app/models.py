@@ -190,6 +190,19 @@ class JevUsage(Base):
     input_tokens: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class DecisionUsage(Base):
+    """决策模型用了多少(app/annotate/usage.py):一天一条连接一行,问一次加一次。只数 token 不算钱。
+    新表,启动时 create_all 建,不用迁移步骤;老的 jev_usage 第一次搬连接时记到「Jev」那条名下"""
+
+    __tablename__ = "decision_usage"
+
+    # 本机日期 YYYY-MM-DD
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)
+    connection_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    requests: Mapped[int] = mapped_column(Integer, default=0)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class CardPref(Base):
     """按卡设置(素材架构设计 2.9、第 2 期):一张卡在全局设置(app_settings)之上另外改的几项。
 

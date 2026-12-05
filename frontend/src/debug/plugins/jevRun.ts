@@ -265,7 +265,7 @@ export class JevRun {
     this.streaming = false;
     const { parsed } = this.parse();
     for (let k = 0; k < this.completeCount(parsed); k++) {
-      if (!this.decided.has(k)) this.fail([k], '没等到 Jev');
+      if (!this.decided.has(k)) this.fail([k], '没等到 Decision 模型');
       if (this.twoQueues && !this.cgDecided.has(k)) this.cgDecided.set(k, 'failed');
     }
     this.inflight = 0;

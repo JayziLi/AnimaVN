@@ -1,4 +1,4 @@
-"""Jev 标注:LLM 写好的句子 → 每句谁说的、什么表情、场景和音乐换没换、该不该出 CG。
+"""Decision 模型标注:LLM 写好的句子 → 每句谁说的、什么表情、场景和音乐换没换、该不该出 CG。
 
 前端流式时每写完一句(或几句)发一次;候选(立绘、背景、音乐、CG)、门槛、改过的问法由前端带过来,
 接口不查库。判断逻辑在 app/annotate/judge.py,设计见 docs/superpowers/specs/2026-10-01-jev-director-design.md
@@ -12,7 +12,8 @@ from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, StringCo
 from sqlalchemy.orm import Session
 
 from app.annotate import client as jev
-from app.annotate import usage
+from app.annotate import connections as conns
+from app.annotate import formats, usage
 from app.annotate.judge import (
     CG_OFF,
     DEFAULT_PROMPTS,
@@ -154,6 +155,8 @@ class LineDecisionOut(BaseModel):
     cg_off: bool = False
     tone: str | None = None
     confidence: dict[str, float]
+    # 选了别的但把握没过门槛、所以没换的(speaker / bg / bgm / cg):[选的那项, 把握]
+    near: dict[str, tuple[str, float]] = {}
 
 
 class AnnotateResponse(BaseModel):
@@ -164,57 +167,68 @@ class AnnotateResponse(BaseModel):
 
 
 class StatusOut(BaseModel):
+    """当前连接的摘要;没有当前连接时 has_key=False,地址和模型名是 System One 的官方值"""
+
     has_key: bool
+    # env = 环境变量那条;settings = 页面上填的;没 key 时 None
     source: str | None
-    # 连哪儿:地址、模型名,各自从哪来(env / settings / default);官方的是什么(「恢复官方」用)
-    url: str = jev.JEV_URL
-    model: str = jev.MODEL
-    url_source: str = "default"
-    model_source: str = "default"
-    default_url: str = jev.JEV_URL
-    default_model: str = jev.MODEL
-    provider: jev.Provider = jev.DEFAULT_PROVIDER
-    provider_source: str = "default"
+    url: str
+    model: str
+    url_source: str
+    model_source: str
+    default_url: str
+    default_model: str
+    connection_id: str | None = None
+    connection_name: str | None = None
+    format: str | None = None
 
 
-class ProviderIn(BaseModel):
-    provider: jev.Provider
+class ConnectionOut(BaseModel):
+    id: str
+    name: str
+    format: str
+    url: str
+    model: str
+    default_url: str
+    default_model: str
+    has_key: bool
+    env: bool
+    current: bool
 
 
-class EndpointIn(BaseModel):
-    # 空串 = 用官方的
+class ConnectionIn(BaseModel):
+    name: Annotated[str, StringConstraints(max_length=200)]
+    format: str
     url: Annotated[str, StringConstraints(max_length=500)] = ""
-    model: Annotated[str, StringConstraints(max_length=100)] = ""
-    provider: jev.Provider | None = None
+    model: Annotated[str, StringConstraints(max_length=200)] = ""
 
 
 class KeyIn(BaseModel):
     key: Annotated[str, StringConstraints(max_length=500)]
-    provider: jev.Provider | None = None
+
+
+class CurrentIn(BaseModel):
+    id: str
+
+
+MISSING_KEY = "还没设 Decision 模型的连接或 key(插件抽屉「Decision 模型」页里填)"
 
 
 def _choices(items: list[ChoiceIn]) -> list[Choice]:
     return [Choice(c.label, tuple(c.aliases), c.description) for c in items]
 
 
-def _missing_key_message(provider: jev.Provider) -> str:
-    name = "Google Decision" if provider == "google" else "Jev"
-    return f"还没设 {name} 的 key(插件抽屉「Jev 标注」页里填)"
-
-
-async def _ask(db: Session, state, questions: dict) -> jev.Answer:
-    """用当前提供方的地址、模型名和 key 问一次,回来以后记用量;没 key 回 503,出错按 JevError 回"""
-    provider, _ = jev.provider_source(db)
-    key, _ = jev.key_source(db, provider)
-    if not key:
-        raise HTTPException(503, _missing_key_message(provider))
-    ep = jev.endpoint(db, provider)
+async def _ask(db: Session, state, questions: dict, target: conns.Resolved | None = None) -> jev.Answer:
+    """用这条连接(默认当前那条)问一次,回来以后按连接记用量;没 key 回 503,出错按 JevError 回"""
+    target = target or conns.resolve_current(db)
+    if target is None:
+        raise HTTPException(503, MISSING_KEY)
     try:
-        answer = await jev.ask(key, state, questions, ep.url, ep.model, provider=provider)
+        answer = await jev.ask(target, state, questions)
     except jev.JevError as e:
         raise HTTPException(e.status, e.message) from e
     if answer.sent:
-        usage.record(db, answer.sent, answer.tokens * answer.sent)
+        usage.record(db, target.conn.id, answer.sent, answer.tokens * answer.sent)
     return answer
 
 
@@ -250,15 +264,14 @@ def _input(req: AnnotateRequest) -> AnnotateInput:
 
 @router.post("/lines", response_model=AnnotateResponse)
 async def annotate_lines(req: AnnotateRequest, db: Session = Depends(get_db)):
-    provider, _ = jev.provider_source(db)
-    key, _ = jev.key_source(db, provider)
-    if not key:
-        raise HTTPException(503, _missing_key_message(provider))
+    target = conns.resolve_current(db)
+    if target is None:
+        raise HTTPException(503, MISSING_KEY)
     inp = _input(req)
     state, questions = build_request(inp)
     answers, tokens, ms = {}, 0, 0
     if questions:
-        answer = await _ask(db, state, questions)
+        answer = await _ask(db, state, questions, target)
         answers, tokens, ms = answer.answers, answer.tokens, answer.ms
     return AnnotateResponse(
         lines=[LineDecisionOut(**d.__dict__) for d in decide(inp, answers)], ms=ms, tokens=tokens
@@ -303,73 +316,126 @@ class TryOut(BaseModel):
     ms: int
 
 
-@router.post("/test", response_model=TryOut)
-async def try_key(db: Session = Depends(get_db)):
-    """用现在的地址和 key 问 Jev 一道小题:通了回耗时,不通回原因"""
-    question = {
-        "ok": {
-            "type": "choice",
-            "instructions": "这句话是在打招呼吗?",
-            "criteria": {"yes": "是打招呼", "no": "不是"},
-        }
+TEST_QUESTION = {
+    "ok": {
+        "type": "choice",
+        "instructions": "这句话是在打招呼吗?",
+        "criteria": {"yes": "是打招呼", "no": "不是"},
     }
-    answer = await _ask(db, "你好,欢迎回来!", question)
+}
+
+
+@router.post("/test", response_model=TryOut)
+async def try_current(db: Session = Depends(get_db)):
+    """用当前连接问一道小题:通了回耗时,不通回原因"""
+    answer = await _ask(db, "你好,欢迎回来!", TEST_QUESTION)
+    return TryOut(ms=answer.ms)
+
+
+def _get_or_404(db: Session, cid: str) -> conns.Connection:
+    try:
+        return conns.get(db, cid)
+    except KeyError:
+        raise HTTPException(404, "没有这条连接") from None
+
+
+@router.post("/connections/{cid}/test", response_model=TryOut)
+async def try_connection(cid: str, db: Session = Depends(get_db)):
+    """用这条连接(不一定是当前的)问一道小题"""
+    _get_or_404(db, cid)
+    target = conns.resolve(db, cid)
+    if target is None:
+        raise HTTPException(503, "这条连接还没填 key")
+    answer = await _ask(db, "你好,欢迎回来!", TEST_QUESTION, target)
     return TryOut(ms=answer.ms)
 
 
 @router.post("/warmup", status_code=204)
 async def warmup(db: Session = Depends(get_db)):
-    """玩家发消息时叫一声:LLM 还在想的时候先把到判断服务的连接连好"""
-    provider, _ = jev.provider_source(db)
-    key, _ = jev.key_source(db, provider)
-    if key:
-        await jev.warmup(jev.endpoint(db, provider).url)
+    """玩家发消息时叫一声:LLM 还在想的时候先把到当前连接的连接连好"""
+    target = conns.resolve_current(db)
+    if target is not None:
+        await jev.warmup(target.conn.effective_url)
     return Response(status_code=204)
+
+
+def _connection_out(c: conns.Connection, current: str | None) -> ConnectionOut:
+    url, model = formats.DEFAULTS[c.format]
+    return ConnectionOut(id=c.id, name=c.name, format=c.format, url=c.url, model=c.model, default_url=url,
+                         default_model=model, has_key=c.has_key, env=c.env, current=c.id == current)
 
 
 @router.get("/status", response_model=StatusOut)
 def status(db: Session = Depends(get_db)):
-    provider, provider_source = jev.provider_source(db)
-    key, source = jev.key_source(db, provider)
-    ep = jev.endpoint(db, provider)
-    default_url, default_model = jev.default_endpoint(provider)
+    cid = conns.current_id(db)
+    if cid is None:
+        url, model = formats.DEFAULTS["systemone"]
+        return StatusOut(has_key=False, source=None, url=url, model=model, url_source="default",
+                         model_source="default", default_url=url, default_model=model)
+    c = conns.get(db, cid)
+    default_url, default_model = formats.DEFAULTS[c.format]
+    src = "env" if c.env else "settings"
     return StatusOut(
-        has_key=key is not None,
-        source=source,
-        url=ep.url,
-        model=ep.model,
-        url_source=ep.url_source,
-        model_source=ep.model_source,
+        has_key=c.has_key,
+        source=src if c.has_key else None,
+        url=c.effective_url,
+        model=c.effective_model,
+        url_source=src if c.url else "default",
+        model_source=src if c.model else "default",
         default_url=default_url,
         default_model=default_model,
-        provider=provider,
-        provider_source=provider_source,
+        connection_id=c.id,
+        connection_name=c.name,
+        format=c.format,
     )
 
 
-@router.put("/provider", status_code=204)
-def put_provider(req: ProviderIn, db: Session = Depends(get_db)):
-    """切换判断模型提供方(jev / google);环境变量 DECISION_PROVIDER 设了的话以它为准"""
-    jev.save_provider(db, req.provider)
-    return Response(status_code=204)
-
-
-@router.put("/key", status_code=204)
-def put_key(req: KeyIn, db: Session = Depends(get_db)):
-    """只能写、不能读;传空串就删掉"""
-    provider = req.provider or jev.provider_source(db)[0]
-    jev.save_key(db, req.key, provider)
-    return Response(status_code=204)
-
-
-@router.put("/endpoint", status_code=204)
-def put_endpoint(req: EndpointIn, db: Session = Depends(get_db)):
-    """判断服务的地址和模型名(走中转时填);空串 = 用官方的。环境变量设了的话以它为准"""
-    provider = req.provider or jev.provider_source(db)[0]
+def _rule_errors(fn):
+    """连接的增删改:校验不过 422、没这条 404、环境变量那条 409"""
     try:
-        jev.save_endpoint(db, req.url, req.model, provider)
+        return fn()
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
+    except KeyError:
+        raise HTTPException(404, "没有这条连接") from None
+    except PermissionError as e:
+        raise HTTPException(409, str(e)) from e
+
+
+@router.get("/connections", response_model=list[ConnectionOut])
+def list_connections(db: Session = Depends(get_db)):
+    current = conns.current_id(db)
+    return [_connection_out(c, current) for c in conns.list_connections(db)]
+
+
+@router.post("/connections", response_model=ConnectionOut, status_code=201)
+def create_connection(req: ConnectionIn, db: Session = Depends(get_db)):
+    c = _rule_errors(lambda: conns.create(db, req.name, req.format, req.url, req.model))
+    return _connection_out(c, conns.current_id(db))
+
+
+@router.put("/connections/{cid}", response_model=ConnectionOut)
+def update_connection(cid: str, req: ConnectionIn, db: Session = Depends(get_db)):
+    c = _rule_errors(lambda: conns.update(db, cid, req.name, req.format, req.url, req.model))
+    return _connection_out(c, conns.current_id(db))
+
+
+@router.delete("/connections/{cid}", status_code=204)
+def delete_connection(cid: str, db: Session = Depends(get_db)):
+    _rule_errors(lambda: conns.delete(db, cid))
+    return Response(status_code=204)
+
+
+@router.put("/connections/{cid}/key", status_code=204)
+def put_key(cid: str, req: KeyIn, db: Session = Depends(get_db)):
+    """只能写、不能读;传空串就删掉"""
+    _rule_errors(lambda: conns.set_key(db, cid, req.key))
+    return Response(status_code=204)
+
+
+@router.put("/current", status_code=204)
+def put_current(req: CurrentIn, db: Session = Depends(get_db)):
+    _rule_errors(lambda: conns.set_current(db, req.id))
     return Response(status_code=204)
 
 
@@ -378,14 +444,27 @@ class TotalOut(BaseModel):
     tokens: int
 
 
-class UsageOut(BaseModel):
+class PeriodsOut(BaseModel):
     today: TotalOut
     week: TotalOut
     month: TotalOut
     all: TotalOut
 
 
+class UsageOut(BaseModel):
+    # 当前连接的;没有当前连接时全是 0
+    current: PeriodsOut
+    # 所有连接加起来
+    everyone: PeriodsOut
+
+
+def _periods(totals: dict[str, usage.Total]) -> PeriodsOut:
+    return PeriodsOut(**{k: TotalOut(requests=v.requests, tokens=v.tokens) for k, v in totals.items()})
+
+
 @router.get("/usage", response_model=UsageOut)
 def get_usage(db: Session = Depends(get_db)):
     """用了多少 token:今天、这 7 天(含今天)、这个月、全部。只数 token 不算钱"""
-    return UsageOut(**{k: TotalOut(requests=v.requests, tokens=v.tokens) for k, v in usage.summary(db).items()})
+    cid = conns.current_id(db)
+    current = usage.summary(db, cid) if cid is not None else {k: usage.Total(0, 0) for k in ("today", "week", "month", "all")}
+    return UsageOut(current=_periods(current), everyone=_periods(usage.summary(db, None)))

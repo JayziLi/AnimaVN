@@ -89,7 +89,7 @@ export function EnginePage() {
       commonFirst
       head={<PageHead title="表情认法" tip="engine" inUse={engine ? { on: true, text: ENGINE_TEXT[engine] } : null} tags={[]} />}
       common={
-        <Section title="常用" en="Common">
+        <Section title="常规设置" en="General">
           <SettingRow
             label="表情认法"
             control={{ kind: 'segmented', options: ENGINE_OPTIONS }}

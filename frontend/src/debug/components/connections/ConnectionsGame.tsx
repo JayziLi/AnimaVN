@@ -1,6 +1,6 @@
 /**
  * 局内菜单「模型」页的三栏(U30,设计稿 tools.html#a 的模型页 / kit/creator.js 的 modelPage):
- *   左 已保存的连接 + Jev 的 key 状态 / 中 表单 / 右 测试(发送测试消息、结果)。
+ *   左 已保存的连接 + Decision 模型的状态 / 中 表单 / 右 测试(发送测试消息、结果)。
  * 只管画。状态、增删改、测试都在 ConnectionsDrawer 里,和调试台网页里的 API 设置抽屉是同一份逻辑;
  * 抽屉收到 `game` 就用这个组件代替单栏表单。
  */
@@ -122,7 +122,7 @@ export function ConnectionsGame(p: ConnGameProps) {
 
   return (
     <div className="vn-cn">
-      {/* ── 左:已保存的连接 + Jev ── */}
+      {/* ── 左:已保存的连接 + Decision 模型 ── */}
       <aside className="vn-cn-list" aria-label="已保存的连接">
         <div className="vn-cn-lh">
           <span className="vn-cn-zh">已保存的连接</span>
@@ -171,7 +171,7 @@ export function ConnectionsGame(p: ConnGameProps) {
           <div className="vn-cn-foot">
             <div className="vn-cn-jev">
               <span className="vn-cn-fl">
-                判断模型 Jev
+                Decision 模型
                 <Help tip={TIPS.jev} />
               </span>
               <span className="vn-cn-jevst">

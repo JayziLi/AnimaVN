@@ -121,7 +121,7 @@ export function AskTab({
         value={shown}
         spellCheck={false}
         aria-label={title}
-        placeholder={def === null ? '(后端还没更新,拿不到默认问法)' : undefined}
+        placeholder={def === null ? '(后端还没更新,拿不到默认判定指令)' : undefined}
         onFocus={() => setDraft(value ?? def ?? '')}
         onBlur={() => setDraft(null)}
         onChange={(e) => commit(e.target.value)}
@@ -142,14 +142,14 @@ export function AskTab({
           </button>
         ))}
       </div>
-      {missingN && <span className="dw-bad">没写 {'{{n}}'}:Jev 不知道问的是哪一句</span>}
+      {missingN && <span className="dw-bad">没写 {'{{n}}'}:Decision 模型不知道问的是哪一句</span>}
       <div className="dw-tab-title">
-        <span className="dw-muted">Jev 实际收到的</span>
+        <span className="dw-muted">Decision 模型实际收到的</span>
         <span className="dw-chip">{sampleNote}</span>
       </div>
       <pre className={`dw-received${preview?.error ? ' bad' : ''}`}>
         {!buildable
-          ? '这张卡还没有能代入的素材(没绑或只有一个可选的),Jev 不问这道题'
+          ? '这张卡还没有能代入的素材(没绑或只有一个可选的),Decision 不问这道题'
           : preview === null
             ? '拼题中…'
             : (preview.error ?? preview.text ?? '这一句不问这道题')}

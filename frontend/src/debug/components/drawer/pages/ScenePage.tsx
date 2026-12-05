@@ -37,11 +37,11 @@ import { JevKeyNote, ModeSwitch, PackSwapRow, TabTitle, TagFormatRow, TemplateTa
 
 const TEXT: Record<
   SceneKindKey,
-  { title: string; question: string; format: TipKey; macros: [string, string]; exampleMacro: string; library: string }
+  { title: string; askTitle: string; format: TipKey; macros: [string, string]; exampleMacro: string; library: string }
 > = {
   bg: {
     title: '背景',
-    question: '场景题',
+    askTitle: '背景判定指令',
     format: 'bg_format',
     macros: ['backgrounds', 'current_bg'],
     exampleMacro: 'bg_tag',
@@ -49,7 +49,7 @@ const TEXT: Record<
   },
   bgm: {
     title: 'BGM',
-    question: '音乐题',
+    askTitle: 'BGM 判定指令',
     format: 'bgm_format',
     macros: ['bgms', 'current_bgm'],
     exampleMacro: 'bgm_tag',
@@ -57,7 +57,7 @@ const TEXT: Record<
   },
   cg: {
     title: 'CG',
-    question: 'CG 题',
+    askTitle: 'CG 判定指令',
     format: 'cg_format',
     macros: ['cgs', 'current_cg'],
     exampleMacro: 'cg_tag',
@@ -132,9 +132,9 @@ export function ScenePage(p: {
   const tabs: AdvTab[] = [
     // 游戏皮里标签格式收进高级,排第一个(10-25 定);调试台和卡编辑器还在「常用」里
     ...(game ? [{ id: 'format', name: '标签格式' }] : []),
-    { id: 'ask', name: `${text.question}的问法`, badge: config.jev.prompt !== null ? '改过' : undefined },
-    { id: 'keep', name: `「${keep}」的说明`, badge: config.jev.keepPrompt !== null ? '改过' : undefined },
-    ...(kind === 'cg' ? [{ id: 'off', name: `「${off}」的说明`, badge: config.jev.offPrompt !== null ? '改过' : undefined }] : []),
+    { id: 'ask', name: text.askTitle, badge: config.jev.prompt !== null ? '改过' : undefined },
+    { id: 'keep', name: `选项定义：${keep}`, badge: config.jev.keepPrompt !== null ? '改过' : undefined },
+    ...(kind === 'cg' ? [{ id: 'off', name: `选项定义：${off}`, badge: config.jev.offPrompt !== null ? '改过' : undefined }] : []),
     {
       id: 'template',
       name: '提示词模板',
@@ -242,19 +242,19 @@ export function ScenePage(p: {
     );
 
   const common = (
-    <Section title="常用" en="Common">
+    <Section title="常规设置" en="General">
       {packSwap}
       {config.mode === 'jev' && (
         <SettingRow
-          label="门槛"
+          label="切换阈值"
           tip="threshold"
           control={{
             kind: 'slider',
             min: SWITCH_THRESHOLD.min,
             max: SWITCH_THRESHOLD.max,
             step: 0.05,
-            low: '多换',
-            high: '少换',
+            low: '高频',
+            high: '低频',
             format: (v) => v.toFixed(2),
           }}
           value={config.jev.threshold}
@@ -278,20 +278,20 @@ export function ScenePage(p: {
           const spec =
             tab === 'ask'
               ? {
-                  title: `${text.question}的问法`,
+                  title: text.askTitle,
                   key: kind,
                   value: config.jev.prompt,
                   set: (v: string | null) => changeJev({ prompt: v }),
                 }
               : tab === 'keep'
                 ? {
-                    title: `选项「${keep}」的说明`,
+                    title: `选项定义：${keep}`,
                     key: `${kind}_keep`,
                     value: config.jev.keepPrompt,
                     set: (v: string | null) => changeJev({ keepPrompt: v }),
                   }
                 : {
-                    title: `选项「${off}」的说明`,
+                    title: `选项定义：${off}`,
                     key: 'cg_off',
                     value: config.jev.offPrompt,
                     set: (v: string | null) => changeJev({ offPrompt: v }),
