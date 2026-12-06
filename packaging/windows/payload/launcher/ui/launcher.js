@@ -103,6 +103,9 @@
   // 四角星(和 logo 里那颗同一个形状)
   const star = (cls = '') => `<svg class="${cls}" viewBox="-50 -50 100 100" aria-hidden="true"><path d="M0-50C4-14 14-4 50 0C14 4 4 14 0 50C-4 14-14 4-50 0C-14-4-4-14 0-50Z"/></svg>`;
 
+  // 更新日志只显示最新 3 个(用户 12-05),再往前的点「↗」在浏览器里看全部;notice.json 里还是全都留着
+  const LOG_SHOWN = 3;
+
   /** 公告:横幅外两道错开的细线框、角上挂星,左上角「最新 ✦ 公告」(用户 10-22 给的参考:Astrae Oratio 官网的新闻框);
       横幅不止一张时下面有箭头和圆点(当前那颗是星);再下面是带小标签的列表。图下面不写标题日期(用户 10-23) */
   function noticeHtml(n) {
@@ -126,7 +129,7 @@
         <div class="ntabs"><button class="${ui.noticeTab === 'log' ? 'on' : ''}" data-tab="log">更新日志</button>
           <button class="${ui.noticeTab === 'links' ? 'on' : ''}" data-tab="links">链接</button>
           <button class="out" data-open="${esc(n.all)}" title="在浏览器里看全部更新日志">${I.out}</button></div>
-        <div class="nlist" data-list="log"${ui.noticeTab === 'log' ? '' : ' hidden'}>${n.log.map((x) => row(x, '更新')).join('')}</div>
+        <div class="nlist" data-list="log"${ui.noticeTab === 'log' ? '' : ' hidden'}>${n.log.slice(0, LOG_SHOWN).map((x) => row(x, '更新')).join('')}</div>
         <div class="nlist" data-list="links"${ui.noticeTab === 'links' ? '' : ' hidden'}>${n.links.map((x) => row(x, '链接')).join('')}</div>
         </div>
       </div>`;
