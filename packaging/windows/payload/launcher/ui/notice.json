@@ -6,6 +6,7 @@
     "url": "https://github.com/JayziLi/AnimaVN/releases/latest"
   },
   "log": [
+    { "title": "新自带角色 Qwen，有国语配音", "date": "12/05", "url": "https://github.com/JayziLi/AnimaVN/releases/tag/v2026.12.5", "tag": "更新" },
     { "title": "Decision 设置：Jev、OpenRouter、Google、OpenAI 都能接", "date": "12/05", "url": "https://github.com/JayziLi/AnimaVN/releases/tag/v2026.12.5", "tag": "更新" },
     { "title": "NovelAI 连接能改地址了：不是官方的 NAI 服务也能接", "date": "12/01", "url": "https://github.com/JayziLi/AnimaVN/releases/tag/v2026.12.1", "tag": "更新" },
     { "title": "四个自带角色；语音接 Fish / MiniMax，生图能接本地 SD，加了 Gemini 接口", "date": "11/30", "url": "https://github.com/JayziLi/AnimaVN/releases/tag/v2026.11.30", "tag": "发布" },
