@@ -1,5 +1,5 @@
-"""自带角色(app/seed.py):空库第一次启动种进去的 DeepSeek娘、Claude娘、Gemini娘 —— 日中对照的卡、各自的立绘包、
-按卡设置里语言是日语;背景挂自带的「现代日常」,曲子各挂一个默认音乐包(A / B / C)。自带场景包(现代日常、校园、
+"""自带角色(app/seed.py):空库第一次启动种进去的 DeepSeek娘、Claude娘、Gemini娘、GPT娘 —— 日中对照的卡、各自的立绘包、
+按卡设置里语言是日语;千问娘是中文配音的卡,语言设成中文。背景挂自带的「现代日常」,曲子各挂一个默认音乐包(A / B / C)。自带场景包(现代日常、校园、
 三个音乐包)首启都建好。老库更新:只补没给过的角色和场景包,以前给的自带角色没挂过背景和曲子的补挂一次。"""
 
 import re
@@ -15,18 +15,20 @@ from app.seed import seed_default_tavern_data
 from app.storage import refs
 
 KANA = re.compile(r"[ぁ-ゖァ-ヺー]")
-ALL_CHARACTERS = ["Claude娘", "DeepSeek娘", "GPT娘", "Gemini娘"]
+ALL_CHARACTERS = ["Claude娘", "DeepSeek娘", "GPT娘", "Gemini娘", "千问娘"]
+JA_CHARACTERS = {"Claude娘", "DeepSeek娘", "GPT娘", "Gemini娘"}
 MUSIC_OF = {
     "DeepSeek娘": "AnimaVN-默认音乐包A · 钢琴流行",
     "Claude娘": "AnimaVN-默认音乐包B · 八音盒治愈",
     "Gemini娘": "AnimaVN-默认音乐包C · 爵士都市",
     "GPT娘": "AnimaVN-默认音乐包B · 八音盒治愈",
+    "千问娘": "AnimaVN-默认音乐包C · 爵士都市",
 }
 SCENE_PACKS = {"现代日常", "校园", *MUSIC_OF.values()}
 RECORD = {
-    "seeded": ["deepseek-chan", "claude-chan", "gemini-chan", "gpt-chan"],
+    "seeded": ["deepseek-chan", "claude-chan", "gemini-chan", "gpt-chan", "qwen-chan"],
     "scenes": ["campus", "modern-daily", "music-a", "music-b", "music-c"],
-    "scene_bound": ["deepseek-chan", "claude-chan", "gemini-chan", "gpt-chan"],
+    "scene_bound": ["deepseek-chan", "claude-chan", "gemini-chan", "gpt-chan", "qwen-chan"],
 }
 
 
@@ -92,7 +94,21 @@ def test_seeds_claude_and_gemini_with_their_own_sprite_packs():
         assert sum(1 for s in sprites if s.face_scan.get("face")) >= count - 1, name
         packs.add(pack_id)
     packs.add(bindings.primary(db, _card(db, "DeepSeek娘").id, bindings.SPRITE))
-    assert len(packs) == 4
+    # 千问娘:中文配音,语言设成只写中文,开场白和示例里没有日语
+    qwen = _card(db, "千问娘")
+    assert "中文配音" in qwen.character_version
+    assert db.get(CardPref, (qwen.id, "plugin.lang")).value == {"lang": "zh"}
+    for text in [qwen.first_mes, *qwen.alternate_greetings, qwen.mes_example]:
+        assert not KANA.search(text)
+    for word in ("擦边", "色色", "色图"):
+        assert word not in qwen.description
+    assert qwen.character_book and len(qwen.character_book["entries"]) == 9
+    pack_id = bindings.primary(db, qwen.id, bindings.SPRITE)
+    sprites = db.scalars(select(PackSprite).where(PackSprite.pack_id == pack_id)).all()
+    assert len(sprites) == 15 and all(s.face_scan for s in sprites)
+    assert sum(1 for s in sprites if s.face_scan.get("face")) >= 14
+    packs.add(pack_id)
+    assert len(packs) == 5
 
 
 def test_each_character_starts_in_the_bundled_background_with_her_own_music():
@@ -106,7 +122,7 @@ def test_each_character_starts_in_the_bundled_background_with_her_own_music():
         assert bindings.scene_parts(db, card.id) == {"bg": [daily.id], "bgm": [music.id]}, name
         # 每个开场白开头点名的背景和曲子都是自带的包里真有的(一开局就在对的地方)
         for text in [card.first_mes, *card.alternate_greetings]:
-            assert KANA.search(text)
+            assert bool(KANA.search(text)) == (name in JA_CHARACTERS), name
             head = re.match(r"<bg:([^>]+)>\n<bgm:([^>]+)>\n\n", text)
             assert head, (name, text[:40])
             assert head[1] in bg_labels, (name, head[1])
@@ -141,8 +157,8 @@ def test_second_start_does_not_seed_again():
     db = _fresh_db()
     seed_default_tavern_data(db)
     seed_default_tavern_data(db)
-    assert len(db.scalars(select(TavernCard)).all()) == 4
-    assert len(db.scalars(select(CardPref)).all()) == 4
+    assert len(db.scalars(select(TavernCard)).all()) == 5
+    assert len(db.scalars(select(CardPref)).all()) == 5
     assert len(db.scalars(select(ScenePack)).all()) == 5
     assert db.get(AppSetting, "seed.bundled").value == RECORD
 
@@ -194,7 +210,7 @@ def test_update_adds_the_new_bundled_characters_to_an_existing_library():
     # 再启动一次不会再来一张
     seed_default_tavern_data(db)
     assert _names(db) == ALL_CHARACTERS
-    assert len(db.scalars(select(SpritePack)).all()) == 4
+    assert len(db.scalars(select(SpritePack)).all()) == 5
 
 
 def test_update_gives_old_bundled_characters_the_bundled_background_and_music():
@@ -240,7 +256,7 @@ def test_update_does_not_bring_back_a_bundled_character_deleted_before():
     db.add(TavernCard(name="我自己的卡"))
     db.commit()
     seed_default_tavern_data(db)
-    assert _names(db) == ["Claude娘", "GPT娘", "Gemini娘", "我自己的卡"]
+    assert _names(db) == ["Claude娘", "GPT娘", "Gemini娘", "千问娘", "我自己的卡"]
 
 
 def test_new_bundled_character_deleted_after_update_stays_deleted():
@@ -249,7 +265,7 @@ def test_new_bundled_character_deleted_after_update_stays_deleted():
     db.delete(_card(db, "Gemini娘"))
     db.commit()
     seed_default_tavern_data(db)
-    assert _names(db) == ["Claude娘", "DeepSeek娘", "GPT娘"]
+    assert _names(db) == ["Claude娘", "DeepSeek娘", "GPT娘", "千问娘"]
 
 
 def test_update_does_not_add_a_second_card_with_the_same_name():
@@ -263,7 +279,7 @@ def test_update_does_not_add_a_second_card_with_the_same_name():
     mine = _card(db, "Gemini娘")
     assert mine.description == "我自己导入的"
     assert bindings.scene_parts(db, mine.id) == {"bg": [], "bgm": []}
-    assert sorted(p.name for p in db.scalars(select(SpritePack))) == ["Claude娘 · 礼裙", "DeepSeek娘 · 女仆 v2", "GPT娘 · 白龙长裙"]
+    assert sorted(p.name for p in db.scalars(select(SpritePack))) == ["Claude娘 · 礼裙", "DeepSeek娘 · 女仆 v2", "GPT娘 · 白龙长裙", "千问娘 · 青花汉服"]
 
 
 def test_a_broken_record_adds_nothing_and_is_rewritten():

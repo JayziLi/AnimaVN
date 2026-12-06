@@ -1,0 +1,20 @@
+{
+  "order": 5,
+  "sprite_pack": {
+    "name": "千问娘 · 青花汉服",
+    "description": "AnimaVN 自带角色 千问娘的青花汉服立绘（同人形象原作 ZipZipPipe）"
+  },
+  "card_prefs": {
+    "plugin.lang": {
+      "lang": "zh"
+    }
+  },
+  "scene_packs": {
+    "bg": [
+      "modern-daily"
+    ],
+    "bgm": [
+      "music-c"
+    ]
+  }
+}

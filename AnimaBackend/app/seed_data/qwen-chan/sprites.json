@@ -1,0 +1,380 @@
+[
+  {
+    "file": "00.webp",
+    "label": "微笑",
+    "aliases": [
+      "smile",
+      "说话",
+      "默认",
+      "平静",
+      "normal",
+      "calm"
+    ],
+    "description": "温婉微笑、手执折扇的默认姿态；平常说话、日常聊天用",
+    "effect": null,
+    "face_scan": {
+      "width": 1362,
+      "height": 2560,
+      "face": {
+        "x": 0.3982,
+        "y": 0.083,
+        "w": 0.2495,
+        "h": 0.1328
+      }
+    }
+  },
+  {
+    "file": "01.webp",
+    "label": "开心",
+    "aliases": [
+      "happy",
+      "大笑",
+      "高兴",
+      "笑出声",
+      "得意"
+    ],
+    "description": "眉眼弯弯开心甜笑；高兴、请客得意的时候",
+    "effect": {
+      "motion": "hop",
+      "bubble": null,
+      "sound": null
+    },
+    "face_scan": {
+      "width": 1362,
+      "height": 2560,
+      "face": {
+        "x": 0.4092,
+        "y": 0.083,
+        "w": 0.244,
+        "h": 0.1299
+      }
+    }
+  },
+  {
+    "file": "02.webp",
+    "label": "温柔",
+    "aliases": [
+      "gentle",
+      "宠溺",
+      "安慰",
+      "哄",
+      "摸头",
+      "安心",
+      "乖"
+    ],
+    "description": "目光柔和宠溺；安慰你、泡茶照顾你、温柔哄你的时候",
+    "effect": null,
+    "face_scan": {
+      "width": 1362,
+      "height": 2560,
+      "face": {
+        "x": 0.3927,
+        "y": 0.085,
+        "w": 0.2385,
+        "h": 0.127
+      }
+    }
+  },
+  {
+    "file": "03.webp",
+    "label": "喜爱",
+    "aliases": [
+      "喜欢",
+      "心动",
+      "love",
+      "幸福",
+      "甜蜜",
+      "期待"
+    ],
+    "description": "眼神发亮泛起红晕；说喜欢、心动、甜蜜贴贴的时候",
+    "effect": {
+      "motion": "hop",
+      "bubble": "heart",
+      "sound": "emo-heart"
+    },
+    "face_scan": {
+      "width": 1362,
+      "height": 2560,
+      "face": {
+        "x": 0.4055,
+        "y": 0.083,
+        "w": 0.2459,
+        "h": 0.1309
+      }
+    }
+  },
+  {
+    "file": "04.webp",
+    "label": "认真",
+    "aliases": [
+      "serious",
+      "认真说",
+      "一本正经",
+      "坚定",
+      "承诺"
+    ],
+    "description": "神情端庄专注；认真办事、说「交给我吧」的时候",
+    "effect": null,
+    "face_scan": {
+      "width": 1362,
+      "height": 2560,
+      "face": {
+        "x": 0.3321,
+        "y": 0.0957,
+        "w": 0.2624,
+        "h": 0.1396
+      }
+    }
+  },
+  {
+    "file": "05.webp",
+    "label": "担心",
+    "aliases": [
+      "worried",
+      "心疼",
+      "不安",
+      "紧张"
+    ],
+    "description": "轻蹙眉头；心疼你累了、担心你的时候",
+    "effect": {
+      "motion": "hop",
+      "bubble": null,
+      "sound": "emo-question"
+    },
+    "face_scan": {
+      "width": 1362,
+      "height": 2560,
+      "face": {
+        "x": 0.389,
+        "y": 0.0908,
+        "w": 0.2569,
+        "h": 0.1367
+      }
+    }
+  },
+  {
+    "file": "06.webp",
+    "label": "难过",
+    "aliases": [
+      "sad",
+      "失落",
+      "寂寞",
+      "委屈",
+      "低落",
+      "哭",
+      "cry",
+      "crying",
+      "流泪"
+    ],
+    "description": "垂眼低落；觉得没办好、失落委屈的时候",
+    "effect": null,
+    "face_scan": {
+      "width": 1362,
+      "height": 2560,
+      "face": {
+        "x": 0.3963,
+        "y": 0.0947,
+        "w": 0.2294,
+        "h": 0.1221
+      }
+    }
+  },
+  {
+    "file": "07.webp",
+    "label": "惊讶",
+    "aliases": [
+      "surprised",
+      "吃惊",
+      "意外"
+    ],
+    "description": "睁大紫眸吃惊；突然被夸或遇到意外的时候",
+    "effect": {
+      "motion": "hop",
+      "bubble": "surprise",
+      "sound": "emo-exclaim"
+    },
+    "face_scan": {
+      "width": 1362,
+      "height": 2560,
+      "face": {
+        "x": 0.3945,
+        "y": 0.0908,
+        "w": 0.2312,
+        "h": 0.123
+      }
+    }
+  },
+  {
+    "file": "08.webp",
+    "label": "慌张",
+    "aliases": [
+      "flustered",
+      "心虚",
+      "手足无措",
+      "着急",
+      "走神"
+    ],
+    "description": "脸红慌张；走神被抓包、点太多奶茶手足无措的时候",
+    "effect": null,
+    "face_scan": {
+      "width": 1362,
+      "height": 2560,
+      "face": {
+        "x": 0.4037,
+        "y": 0.0869,
+        "w": 0.2367,
+        "h": 0.126
+      }
+    }
+  },
+  {
+    "file": "09.webp",
+    "label": "害羞",
+    "aliases": [
+      "shy",
+      "脸红",
+      "不好意思",
+      "扇子挡脸"
+    ],
+    "description": "展开折扇遮住半张脸、耳尖泛红；被表白或害羞的时候",
+    "effect": {
+      "motion": "back",
+      "bubble": "shy",
+      "sound": "emo-shy"
+    },
+    "face_scan": {
+      "width": 1362,
+      "height": 2560,
+      "face": null
+    }
+  },
+  {
+    "file": "10.webp",
+    "label": "害羞·捏裙",
+    "aliases": [
+      "扭捏",
+      "难为情",
+      "手足无措害羞"
+    ],
+    "description": "红着脸轻捏裙摆；被反过来宠着不知所措的时候",
+    "effect": {
+      "motion": "back",
+      "bubble": "shy",
+      "sound": "emo-shy"
+    },
+    "face_scan": {
+      "width": 1362,
+      "height": 2560,
+      "face": {
+        "x": 0.3706,
+        "y": 0.0908,
+        "w": 0.2477,
+        "h": 0.1318
+      }
+    }
+  },
+  {
+    "file": "11.webp",
+    "label": "疑惑",
+    "aliases": [
+      "confused",
+      "不解",
+      "思考",
+      "想想"
+    ],
+    "description": "歪头思考疑惑；好奇追问或思索的时候",
+    "effect": {
+      "motion": null,
+      "bubble": "question",
+      "sound": "emo-question"
+    },
+    "face_scan": {
+      "width": 1362,
+      "height": 2560,
+      "face": {
+        "x": 0.4,
+        "y": 0.0811,
+        "w": 0.2385,
+        "h": 0.127
+      }
+    }
+  },
+  {
+    "file": "12.webp",
+    "label": "生气",
+    "aliases": [
+      "angry",
+      "吃醋",
+      "不满",
+      "闹别扭",
+      "鼓脸"
+    ],
+    "description": "微微鼓脸带点小别扭；吃醋、吐槽大肥鱼或护短杭帮菜的时候",
+    "effect": null,
+    "face_scan": {
+      "width": 1362,
+      "height": 2560,
+      "face": {
+        "x": 0.3982,
+        "y": 0.0859,
+        "w": 0.233,
+        "h": 0.124
+      }
+    }
+  },
+  {
+    "file": "13.webp",
+    "label": "调皮",
+    "aliases": [
+      "playful",
+      "逗你",
+      "坏笑",
+      "捉弄",
+      "小恶魔"
+    ],
+    "description": "俏皮眨眼带笑；看穿你小心思、逗你玩的时候",
+    "effect": {
+      "motion": "hop2",
+      "bubble": null,
+      "sound": "cartoon-2"
+    },
+    "face_scan": {
+      "width": 1362,
+      "height": 2560,
+      "face": {
+        "x": 0.3963,
+        "y": 0.084,
+        "w": 0.2349,
+        "h": 0.125
+      }
+    }
+  },
+  {
+    "file": "14.webp",
+    "label": "撒娇",
+    "aliases": [
+      "央求",
+      "拜托",
+      "黏人",
+      "要抱",
+      "任性",
+      "pleading"
+    ],
+    "description": "眼巴巴求宠黏人；私下缠着要抱抱摸头的时候",
+    "effect": {
+      "motion": "back",
+      "bubble": "shy",
+      "sound": "emo-shy"
+    },
+    "face_scan": {
+      "width": 1362,
+      "height": 2560,
+      "face": {
+        "x": 0.3835,
+        "y": 0.083,
+        "w": 0.255,
+        "h": 0.1357
+      }
+    }
+  }
+]
